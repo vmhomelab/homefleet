@@ -28,6 +28,11 @@ All values come live from your services.
 | Outage | Highlighted in orange, with message and source, and a storm builds up |
 | Maintenance | Yellow and black barrier tape and a yellow warning light |
 | Network traffic | Boats: the more data, the more of them |
+| Current backups | Lifeboat on the ship or rig; without one it flies a yellow and black warning flag |
+| Running backup | A freighter sails from the host to its storage |
+| New container | A crane lifts it on board |
+| Sleeping host | Lies dark in the water until you wake it |
+| Dependency | A purple line that glows orange when the cause fails |
 | Time of day | Sunrise, daylight, sunset and night |
 | Power failure | The fleet runs on emergency lights |
 | Weather in Home Assistant | Rain, snow, fog or thunderstorm over the sea |
@@ -46,8 +51,13 @@ Click your way in: from the fleet to a ship, and from there into a single contai
 - **Everything at a glance:** hosts, containers, VMs, network, DNS filters, updates, backups and 3D printers on one page.
 - **Set up in the browser:** add connections in the admin area and test them before saving.
 - **Tells you when something breaks:** messages through ntfy, Telegram, Discord, e-mail or a webhook, with quiet hours.
+- **One cause, one message:** tell Homefleet what depends on what, and a failed NAS no longer sends ten messages.
+- **Power and cost:** consumption per host from smart plugs, Home Assistant or your UPS, with cost per month.
+- **Backup overview:** which VMs and CTs have no backup, and which backups are too old.
+- **Wake-on-LAN:** wake a sleeping host from its panel.
+- **Weekly report:** outages, availability, storage, backups and power in one message.
 - **Looks ahead:** warns before a disk is full, with limits you set for each host.
-- **Network globe:** fly from your fleet to a globe that shows throughput, clients and DNS filters of UniFi, AdGuard and Pi-hole. The places on it are made up for the picture.
+- **Network globe:** fly from your fleet to a globe that shows throughput, clients and DNS filters of UniFi, AdGuard and Pi-hole, and the countries your VPN devices and remote streams connect from.
 - **Time travel:** move a slider to see how the fleet looked at any time in the last 14 days.
 - **Start page:** links to all your services in one place, with search.
 - **Several users:** give family members an account that can only look.
@@ -76,7 +86,7 @@ services:
     image: vmhomelabde/homefleet:latest
     restart: unless-stopped
     ports: ["8080:8080"]
-    volumes: ["homefleet-data:/data"]
+    volumes: ["homefleet-data:/data", "homefleet-wake:/run/homefleet"]
     environment:
       TZ: Europe/Berlin
     networks: [default, docker-api]
@@ -100,12 +110,26 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # Only for Wake-on-LAN, see below. Does not start on its own.
+  wake:
+    profiles: [wake]
+    image: vmhomelabde/homefleet:latest
+    command: ["node", "src/wake-gate.ts"]
+    network_mode: host
+    restart: unless-stopped
+    volumes: ["homefleet-wake:/run/homefleet"]
+    healthcheck: { disable: true }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
 networks:
   docker-api:
     internal: true
 
 volumes:
   homefleet-data:
+  homefleet-wake:
 ```
 
 **3. Start it**
@@ -236,10 +260,34 @@ Under **Admin → Notifications** you add one or more channels: ntfy, Telegram, 
 
 - **What is reported:** outages, warnings, resolved problems, and finished or failed 3D prints. You choose which.
 - **Quiet hours:** messages wait until the morning. Outages can still come through.
+- **Weekly report:** choose the day, the time and the channel. **Preview** shows it, **Send now** sends it right away.
 - **Silent:** acknowledged problems, hidden entries and hosts in maintenance.
 - **If a message cannot be delivered,** Homefleet tries again for about two hours. Messages waiting for another try are lost if you restart Homefleet.
 
 If Homefleet itself or its internet connection is down, no message can reach you. A second check from outside, for example with Uptime Kuma on another machine, covers that case.
+
+## Dependencies, power, wake-up and backups
+
+You find all of this under **Admin → Fleet**.
+
+- **Dependencies:** choose what needs what, for example "Jellyfin needs nas-01". Hosts, containers, VMs and services can be used on both sides. If the cause is down, Homefleet reports only the cause and lists what else is affected. Containers already depend on their host, and a Docker host on the Proxmox node it runs on.
+- **Power and cost:** assign a sensor to each host: a power sensor from Home Assistant, a smart plug from Printbuddy, a UPS that reports watts, or a fixed value. Totals per day are kept for 400 days. Until a full day is recorded, monthly values are estimated from the current draw.
+- **Backups:** Homefleet reads backup jobs and backups from Proxmox and Proxmox Backup Server. A backup counts as too old after the number of days you set. You can leave out guests that need no backup. Warnings are off by default.
+- **Places on the globe:** Homefleet looks up the public addresses of Tailscale and WireGuard devices and remote Jellyfin and Plex streams in a list that is part of the image. No address leaves your server. The list knows only the country, so the marker sits in the middle of it.
+
+### Wake-on-LAN
+
+1. Turn on Wake-on-LAN in the BIOS and the operating system of the machine you want to wake.
+2. Under **Admin → Fleet**, enter its MAC address. Check **May sleep** if being offline is normal for this host. It then reports no outage.
+3. Start the wake helper. A wake-up packet has to come from your home network, which a normal container cannot reach:
+
+```bash
+docker compose --profile wake up -d
+```
+
+The helper can only send wake-up packets and takes orders only from Homefleet on the same machine. If you installed Homefleet before version 1.7.0, first copy the `wake` service and both `homefleet-wake` lines from [Quick start](#quick-start) into your `compose.yaml`.
+
+If the machine does not wake up, enter the broadcast address of its network, for example `192.168.1.255`.
 
 ## Limits, forecast and maintenance
 
@@ -278,6 +326,8 @@ A read-only tour of your fleet for a TV or a spare monitor: the camera visits ev
 2. Open the link on the screen and choose **Full screen**. The controls appear when you move the mouse.
 
 Add `&stay=30` to the link to stay 30 seconds at each stop (5 to 600, default 15). The link needs no sign-in, so whoever has it can see host and container names, load and problems. It cannot change anything and cannot open the rest of Homefleet. **Create new link** replaces the old one, **Turn link off** ends access.
+
+**Sounds:** under **Admin → Display** you can turn on a quiet sea and a foghorn for new outages. The horn stays silent during quiet hours, and the display has its own **Mute** button. Browsers play sound only after a click on the page. For a screen without a mouse, start Chrome or Chromium with `--autoplay-policy=no-user-gesture-required`.
 
 ## Allow actions
 
@@ -346,10 +396,15 @@ The log then shows a new setup code. Your connections are kept.
 <summary><b>Limits of this version</b></summary>
 
 - The 3D scene shows the first 20 hosts with 60 containers each. All others are listed under **Services**.
-- One account for everyone, no user roles.
+- Places on the globe are accurate to the country, not the city.
 - Host history: 14 days, one value per minute.
 
 </details>
+
+## Data sources
+
+- Countries of IP addresses: [ip-location-db](https://github.com/sapics/ip-location-db), based on the statistics of the regional registries published by the [Number Resource Organization](https://www.nro.net), CC BY 4.0.
+- Country positions: [Natural Earth](https://www.naturalearthdata.com), public domain.
 
 ## Development
 

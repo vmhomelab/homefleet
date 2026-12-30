@@ -66,3 +66,8 @@ h1{overflow-wrap:anywhere;font-weight:300;font-size:7rem;line-height:1;letter-sp
   .rig .col{width:auto;left:0}.globe .col{position:static;width:auto;height:50%}.globe .col{justify-content:flex-start}.globe .col+.col{justify-content:flex-end}.globe canvas,.globe h1+p{display:none}.globe .pair{margin-top:1.4rem}.globe .col+.col .what{display:none}
   #route{inset:auto 2rem 1.6rem}#route span{font-size:0}#ctl{bottom:1rem;max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center}
 }
+
+/* Sicherung, Orte, Ton */
+.rig .stats:has(.st:nth-child(4)){gap:1.6rem}.rig .stats:has(.st:nth-child(4)) .st{flex:1;min-width:0}.rig .stats:has(.st:nth-child(4)) b{font-size:4rem}.rig .stats:has(.st:nth-child(4)) i{width:100%}
+.what.bk{color:#ffc09a}.from p{display:flex;justify-content:space-between;gap:1.6rem;padding:.4rem 0;border-bottom:1px solid rgba(190,225,232,.16)}.from b{font-weight:400;font-variant-numeric:tabular-nums}.from .off{color:var(--mu)}
+#hint{position:fixed;z-index:3;right:4rem;bottom:7.6rem;font:inherit;font-size:1.5rem;color:var(--ink);border:1px solid rgba(190,225,232,.3);border-radius:3rem;min-height:44px;padding:.6rem 1.8rem;background:rgba(12,28,36,.85);cursor:pointer}#hint:focus-visible{outline:2px solid var(--cy);outline-offset:2px}
