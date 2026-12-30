@@ -22,17 +22,17 @@ Ist Port 8080 belegt, ändere in `compose.yaml` die Zeile `ports` zum Beispiel a
 
 ### Fertiges Image von Docker Hub
 
-Statt selbst zu bauen, kannst du das Image laden. Es passt für amd64 und arm64, also auch für einen Raspberry Pi. Trage deinen Docker-Hub-Namen ein:
+Statt selbst zu bauen, kannst du das Image laden. Es passt für amd64 und arm64, also auch für einen Raspberry Pi. Es liegt öffentlich unter [vmhomelabde/homefleet](https://hub.docker.com/r/vmhomelabde/homefleet):
 
 ```bash
-echo "HOMEFLEET_IMAGE=<docker-hub-name>/homefleet:latest" >> .env
+echo "HOMEFLEET_IMAGE=vmhomelabde/homefleet:latest" >> .env
 ```
 
 ```bash
 docker compose pull && docker compose up -d --no-build
 ```
 
-Ist das Docker-Hub-Repository privat, vorher einmal `docker login` ausführen. Mit dem zweiten Befehl aktualisierst du später auch auf die neueste Version. Für weitere Docker-Hosts gilt dasselbe mit `-f compose.docker-host.yaml`.
+Mit dem zweiten Befehl aktualisierst du später auch auf die neueste Version. Für weitere Docker-Hosts gilt dasselbe mit `-f compose.docker-host.yaml`.
 
 ## Dienste verbinden
 
