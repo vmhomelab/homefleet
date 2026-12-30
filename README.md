@@ -189,6 +189,15 @@ docker compose up -d
 
 Then enter `http://<IP>:2375` and the key from `.env` in the admin area.
 
+## Wall display
+
+A read-only tour of your fleet for a TV or a spare monitor: the camera visits every ship, rig and storage host with its live values, and a globe shows network and DNS filters. A new outage interrupts the tour. Problems you have acknowledged do not.
+
+1. In **Admin, Display**, choose **Create link**.
+2. Open the link on the screen and choose **Full screen**. The controls appear when you move the mouse.
+
+Add `&stay=30` to the link to stay 30 seconds at each stop (5 to 600, default 15). The link needs no sign-in, so whoever has it can see host and container names, load and problems. It cannot change anything and cannot open the rest of Homefleet. **Create new link** replaces the old one, **Turn link off** ends access.
+
 ## Allow actions
 
 By default, Homefleet only reads. Allow actions for each connection with **Allow actions**. In addition:

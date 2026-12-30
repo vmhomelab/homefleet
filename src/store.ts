@@ -35,6 +35,9 @@ export function openStore(dir: string, envKey?: string) {
     checkPassword(p: string) { const [s, h] = (get('pw') || ':').split(':'); if (!h) return false; const a = Buffer.from(h, 'base64'); return timingSafeEqual(a, scryptSync(p, Buffer.from(s, 'base64'), 64)); },
     newSession(days = 30) { const t = randomBytes(32).toString('base64url'); db.prepare('DELETE FROM session WHERE exp<?').run(Date.now()); db.prepare('INSERT INTO session VALUES(?,?)').run(sha(t), Date.now() + days * 864e5); return t; },
     session: (t: string) => !!t && !!db.prepare('SELECT 1 FROM session WHERE h=? AND exp>?').get(sha(t), Date.now()),
+    // Nur-Lesen-Link für den Wandbildschirm: gespeichert wird allein der Fingerabdruck.
+    wallLink() { const t = randomBytes(32).toString('base64url'); set('wall', sha(t)); return t; }, dropWall() { set('wall', ''); }, hasWall: () => !!get('wall'),
+    wall: (t: string) => { const h = get('wall'); return !!h && !!t && timingSafeEqual(Buffer.from(h), Buffer.from(sha(t))); },
     endSession: (t: string) => { db.prepare('DELETE FROM session WHERE h=?').run(sha(t)); },
     conns: () => (db.prepare('SELECT * FROM conn ORDER BY id').all() as any[]).map(row),
     conn: (id: number) => { const r = db.prepare('SELECT * FROM conn WHERE id=?').get(id); return r ? row(r) : null; },

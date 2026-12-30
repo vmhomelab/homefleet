@@ -63,6 +63,14 @@ test('Quittieren hält bis zur Lösung, nach Neustart und nicht bei Verschlimmer
   for (const [v, shown] of [[{}, true], [{ sev: 1 }, false], [{ until: 5 }, false]] as const) { const e = old(v); try { await until(async () => e.state().svc.every((s) => s.ok) && e.state().problems.some((x) => x.key === p.key)); assert.equal(!!e.state().problems.find((x) => x.key === p.key)!.ack, shown); await e.scan(); assert.equal(app.store.get('acks')!.includes(p.key), shown); } finally { e.stop(); } }
   app.store.set('acks', JSON.stringify([['weg:0:x', { at: 1, sev: 3, until: 0, gone: 1 }]])); const e = createEngine(app.store); try { await until(async () => e.state().svc.every((s) => s.ok)); await e.scan(); assert.equal(app.store.get('acks'), '[]'); } finally { e.stop(); }
 });
+test('Wandbildschirm: Link liest nur seine eigene Adresse', async () => {
+  const mine = jar; jar = ''; const wall = (key: string, path = '/api/wall') => api(path, undefined, { 'x-homefleet-wall': key });
+  assert.equal((await wall('')).s, 401); assert.equal((await wall('x')).s, 401); assert.equal((await api('/api/wall/link', {})).s, 401); jar = mine;
+  const { key } = (await api('/api/wall/link', {})).j; assert.equal((await api('/api/admin')).j.wall, true); assert.ok(!(await api('/api/admin')).t.includes(key)); assert.notEqual(app.store.get('wall'), key); jar = '';
+  const w = await wall(key); assert.equal(w.s, 200); assert.equal(w.j.hosts.find((h: any) => h.id === 'docker-01').units.length, 11); assert.ok(w.j.svc.some((v: any) => v.type === 'unifi' && v.data.clients === 47)); for (const no of ['http', '192.168.', 'geheim', '"img"', '"log"', 'topClients', '"port"']) assert.ok(!w.t.includes(no), no);
+  for (const p of ['/api/state', '/api/admin', '/api/events', '/api/history?host=docker-01']) assert.equal((await wall(key, p)).s, 401, p); assert.equal((await api('/api/ack', { keys: ['x'] }, { 'x-homefleet-wall': key })).s, 401); assert.equal((await fetch(base + '/wall')).status, 200);
+  jar = mine; const second = (await api('/api/wall/link', {})).j.key; jar = ''; assert.equal((await wall(key)).s, 401, 'alter Link gilt nicht mehr'); assert.equal((await wall(second)).s, 200); jar = mine; await api('/api/wall/off', {}); jar = ''; assert.equal((await wall(second)).s, 401); jar = mine;
+});
 test('Aktionen nur, wenn sie erlaubt sind', async () => {
   const d = await id('docker'), s = (await api('/api/state')).j, u = host(s, 'docker-01').units.find((x: any) => x.n === 'mealie'); assert.equal((await api('/api/act', { conn: d, name: 'stop', target: u.id })).s, 200); assert.ok(mock.m.stopped.has(u.id));
   assert.equal((await api('/api/act', { conn: d, name: 'remove', target: u.id })).s, 400); assert.equal((await api('/api/act', { conn: d, name: 'stop', target: '../../images' })).s, 400);

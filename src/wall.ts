@@ -1,0 +1,19 @@
+import type { Engine } from './engine.ts';
+
+/** Zustand für den Wandbildschirm: nur, was dort zu sehen ist. Keine Adressen, Kennungen, Fehlertexte oder Paketlisten. */
+export function wallState(s: ReturnType<Engine['state']>) {
+  const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]])), svc: { type: string; data: any }[] = [];
+  for (const v of s.svc) {
+    const d: any = v.data; if (!d) continue;
+    if (v.type === 'unifi') svc.push({ type: v.type, data: { clients: d.clients, devices: (d.devices || []).map((x: any) => ({ ...pick(x, ['on', 'role', 'rx', 'tx']), used: (x.ports || []).filter((p: any) => p.on).length })) } });
+    else if (v.type === 'adguard' || v.type === 'pihole') svc.push({ type: v.type, data: pick(d, ['total', 'blocked', 'series']) });
+    else if (v.type === 'printbuddy') svc.push({ type: v.type, data: { conn: v.id, printers: (d.printers || []).map((x: any) => ({ ...pick(x, ['n', 'state', 'job', 'pct', 'left', 'layer', 'layers', 'nozzle', 'bed']), dev: String(x.id) })) } });
+    else if (v.type === 'proxmox') svc.push({ type: v.type, data: { storage: (d.storage || []).map((x: any) => pick(x, ['used', 'total'])) } });
+  }
+  return {
+    at: s.at, svc,
+    hosts: s.hosts.map((h) => ({ ...pick(h, ['id', 'type', 'kind', 'conn', 'dev', 'online', 'cpu', 'ram', 'disk', 'on', 'ups', 'sec', 'own']), units: (h.units || []).slice(0, 60).map((u) => pick(u, ['n', 'k', 'st', 'cpu', 'ram', 'fill', 'bad'])) })),
+    // Verbindungsfehler können Adressen nennen, deshalb steht hier nur, welcher Dienst fehlt.
+    problems: s.problems.map((p) => ({ ...pick(p, ['key', 'sev', 'host', 'src', 'since']), text: p.key.startsWith('conn:') ? `No connection to ${s.svc.find((v) => 'conn:' + v.id === p.key)?.name || p.src}` : p.text, ack: !!p.ack }))
+  };
+}

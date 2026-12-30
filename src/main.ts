@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -7,10 +8,12 @@ import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
 import { ask } from './ai.ts';
 import { createEngine } from './engine.ts';
+import { wallState } from './wall.ts';
 import { PLUGINS } from './plugins/index.ts';
 import { openStore } from './store.ts';
 import type { Conn } from './types.ts';
 
+const VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8' };
 // Dateien der Oberfläche einmal gepackt im Speicher halten; der ETag erspart dem Browser das erneute Laden.
@@ -55,12 +58,14 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
     'GET /api/state': () => engine.state(),
     'GET /api/history': (_q, _b, u) => { const h = Math.min(336, Math.max(1, Number(u.searchParams.get('h')) || 24)); return store.history(str(u.searchParams.get('host'), 64), Date.now() - h * 36e5, Math.max(60_000, Math.round((h * 36e5) / 180 / 60_000) * 60_000)); },
     'GET /api/events': () => store.events(),
-    'GET /api/admin': () => ({ conns: store.conns().map(pubConn), status: engine.status(), own: store.hosts(), plugins: Object.values(PLUGINS).map(({ poll: _p, act: _a, detail: _d, ...x }) => x) }),
+    'GET /api/admin': () => ({ conns: store.conns().map(pubConn), status: engine.status(), own: store.hosts(), wall: store.hasWall(), plugins: Object.values(PLUGINS).map(({ poll: _p, act: _a, detail: _d, ...x }) => x) }),
     'POST /api/conn': (_q, b) => { const c = readConn(b), id = store.saveConn(c); engine.restart(id); return { id }; },
     'POST /api/conn/test': (_q, b) => engine.test(readConn(b)),
     'POST /api/conn/delete': (_q, b) => { store.dropConn(Number(b.id)); engine.sync(); return {}; },
     'POST /api/host': (_q, b) => { const h = readHost(b), was = str(b.was, 32); if (store.hosts().some((x) => x.id.toLowerCase() === h.id.toLowerCase() && x.id !== was)) throw new Bad(400, 'This name is already in use.'); store.saveHost(h, was); engine.scan(); return {}; },
     'POST /api/host/delete': (_q, b) => { store.dropHost(str(b.id, 32)); return {}; },
+    'POST /api/wall/link': () => { const key = store.wallLink(); store.event(0, 'New wall display link created'); return { key }; },
+    'POST /api/wall/off': () => { store.dropWall(); store.event(0, 'Wall display link turned off'); return {}; },
     'POST /api/scan': async () => { await engine.scan(); return {}; },
     'POST /api/ack': (_q, b) => { const keys = (Array.isArray(b.keys) ? b.keys : []).slice(0, 80).map(String), hours = Number(b.hours) || 0; if (!keys.length || hours < 0 || hours > 8760) throw new Bad(400, 'Unknown.'); if (!engine.ack(keys, hours, !!b.undo)) throw new Bad(404, 'This problem is no longer listed.'); return {}; },
     'POST /api/act': async (_q, b) => { try { await engine.act(Number(b.conn), str(b.name, 20), str(b.target, 120)); } catch (e: any) { throw new Bad(400, e.message); } return {}; },
@@ -85,11 +90,13 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
         if (key === 'GET /api/me') return send(200, { setup: !!setup, in: store.session(token(q)) });
         if (key === 'POST /api/setup') { if (!setup) throw new Bad(409, 'Setup is already complete.'); guard('s' + who); const a = Buffer.from(String(d.code || '').trim().toLowerCase().padEnd(10).slice(0, 10)), w = Buffer.from(setup); if (a.length !== w.length || !timingSafeEqual(a, w)) { miss('s' + who); throw new Bad(403, 'The setup code is wrong. You will find it in the container log.'); } if (String(d.password || '').length < 10) throw new Bad(400, 'Please use at least 10 characters.'); store.setPassword(String(d.password)); setup = ''; s.setHeader('set-cookie', cookie(store.newSession(), 30 * 86400)); return send(200, {}); }
         if (key === 'POST /api/login') { guard(who); if (!store.checkPassword(String(d.password || ''))) { miss(who); throw new Bad(403, 'The password is wrong.'); } tries.delete(who); s.setHeader('set-cookie', cookie(store.newSession(), 30 * 86400)); return send(200, {}); }
+        // Der Wandbildschirm darf mit seinem Schlüssel nur diese eine Adresse lesen.
+        if (key === 'GET /api/wall') { if (!store.session(token(q)) && !store.wall(String(q.headers['x-homefleet-wall'] || ''))) throw new Bad(401, 'This link is no longer valid.'); return send(200, { v: VERSION, ...wallState(engine.state()) }); }
         if (!store.session(token(q))) throw new Bad(401, 'Please sign in.');
         const f = api[key]; if (!f) throw new Bad(404, 'Unknown.'); const r = await f(q, d, u, s); return send(200, r);
       }
       if (q.method !== 'GET' && q.method !== 'HEAD') throw new Bad(405, 'Not allowed.');
-      const p = normalize(decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname)); if (p.includes('..') || p.includes('\0')) throw new Bad(404, 'Unknown.');
+      const p = normalize(decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname === '/wall' ? '/wall.html' : u.pathname)); if (p.includes('..') || p.includes('\0')) throw new Bad(404, 'Unknown.');
       const f = await packed(join(WEB, p)).catch(() => { throw new Bad(404, 'Unknown.'); }), ok = String(q.headers['accept-encoding'] || ''), enc = f.br && /\bbr\b/.test(ok) ? 'br' : f.gzip && /\bgzip\b/.test(ok) ? 'gzip' : '', tag = `"${f.tag}${enc && '-' + enc}"`, data = enc === 'br' ? f.br! : enc === 'gzip' ? f.gzip! : f.raw;
       const head: Record<string, string | number> = { 'cache-control': extname(p) === '.woff2' ? 'max-age=604800' : 'no-cache', etag: tag, vary: 'accept-encoding' };
       if (String(q.headers['if-none-match'] || '').split(/\s*,\s*/).some((t) => t.replace(/^W\//, '') === tag)) { s.writeHead(304, head); s.end(); return; }
