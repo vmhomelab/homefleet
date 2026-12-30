@@ -4,3 +4,4 @@ test
 *.zip
 .git
 .env
+docs

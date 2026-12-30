@@ -1,42 +1,130 @@
-# Homefleet
+<div align="center">
 
-Dein Homelab als Flotte: Docker-Hosts sind Schiffe, Proxmox-Knoten Bohrinseln, Router und Switch Leuchtturm und Funkplattform. Alle Werte kommen live aus deinen Diensten.
+# ⚓ Homefleet
 
-## Starten
+**Dein Homelab als Flotte auf hoher See.**
 
-Du brauchst einen Rechner mit Docker und Docker Compose. Im Ordner dieser Datei:
+Docker-Hosts sind Schiffe, Container stehen als Container an Deck, Proxmox-Knoten sind Bohrinseln.<br>
+Alle Werte kommen live aus deinen Diensten.
+
+[![Version auf Docker Hub](https://img.shields.io/docker/v/vmhomelabde/homefleet?sort=semver&label=Docker%20Hub&color=2a8c99)](https://hub.docker.com/r/vmhomelabde/homefleet)
+![amd64 und arm64](https://img.shields.io/badge/Plattform-amd64%20%7C%20arm64-3d5a66)
+
+[Schnellstart](#schnellstart) · [Dienste verbinden](#dienste-verbinden) · [Weitere Docker-Hosts](#weitere-docker-hosts) · [Sicherheit](#sicherheit) · [Hilfe](#hilfe)
+
+![Die Flotte: Schiffe, Bohrinseln, Leuchtturm und Funkplattform auf dem Meer, darunter die Kacheln der Dienste](docs/flotte.jpg)
+
+</div>
+
+## Was du siehst
+
+| Im Homelab | Auf dem Wasser |
+|---|---|
+| Docker-Host | Containerschiff, jeder Container steht an Deck |
+| Proxmox-Knoten | Bohrinsel mit VMs und CTs |
+| Router | Leuchtturm |
+| Switch | Funkplattform |
+| NAS | Tankinsel, ein Tank je Datenträger |
+| Störung | orange markiert, mit Meldung und Quelle |
+
+Klicke dich hinein: von der Flotte auf ein Schiff und von dort in den einzelnen Container. Drinnen sieht es je nach Dienst anders aus.
+
+| | |
+|---|---|
+| ![Ein Docker-Host als Schiff mit beschrifteten Containern](docs/schiff.jpg) **An Bord:** Auslastung, Updates und Hinweise des Hosts | ![Der geöffnete Jellyfin-Container mit kleinem Kinosaal](docs/container.jpg) **Im Container:** Werte, Protokoll, Starten und Stoppen |
+| ![Pi-hole als Boje unter einer Kuppel, daneben die DNS-Auswertung](docs/pihole.jpg) **Pi-hole:** Anfragen als Boote an der Schleuse | ![Uptime Kuma mit Radarschirm und Herzschlag je Dienst](docs/uptime-kuma.jpg) **Uptime Kuma:** Erreichbarkeit auf dem Radar |
+
+<sub>Die Bilder zeigen Beispieldaten.</sub>
+
+## Was es kann
+
+- **Ein Blick für alles:** Hosts, Container, VMs, Netzwerk, DNS-Filter, Updates, Sicherungen und 3D-Drucker auf einer Seite.
+- **Einrichten im Browser:** Verbindungen legst du in der Verwaltung an und testest sie vor dem Speichern.
+- **Fragen stellen:** Mit Ollama oder Hermes beantwortet ein Assistent Fragen wie „Was ist gerade los?“.
+- **Erst lesen, dann schalten:** Starten, Stoppen und Pausieren gibt es nur, wenn du es je Verbindung erlaubst.
+- **Auch auf dem Handy:** Die Oberfläche passt sich an, auf Wunsch ganz ohne 3D.
+- **Genügsam auf dem Server:** Die 3D-Ansicht rechnet der Browser, der Server sammelt nur Werte.
+
+## Schnellstart
+
+Du brauchst einen Rechner mit Docker und Docker Compose. Ein Raspberry Pi mit 64-Bit-System reicht.
+
+**1. Ordner anlegen**
 
 ```bash
-docker compose up -d --build
+mkdir -p ~/homefleet && cd ~/homefleet
 ```
 
-Danach den Einrichtungscode anzeigen:
+**2. Diese Datei dort als `compose.yaml` speichern**
+
+```yaml
+name: homefleet
+services:
+  homefleet:
+    image: vmhomelabde/homefleet:latest
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    volumes: ["homefleet-data:/data"]
+    environment:
+      TZ: Europe/Berlin
+    networks: [default, docker-api]
+    tmpfs: [/tmp]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # Gibt vom Docker-Socket nur frei, was Homefleet braucht.
+  docker-tor:
+    image: vmhomelabde/homefleet:latest
+    command: ["node", "src/docker-gate.ts"]
+    user: "0"
+    restart: unless-stopped
+    environment:
+      PORT: "2375"
+      # ACTIONS: "1"   # nur, wenn Homefleet Container starten und stoppen darf
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    networks: [docker-api]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  docker-api:
+    internal: true
+
+volumes:
+  homefleet-data:
+```
+
+**3. Starten**
+
+```bash
+docker compose up -d
+```
+
+**4. Einrichtungscode anzeigen**
 
 ```bash
 docker compose logs homefleet
 ```
 
-Öffne `http://<IP des Rechners>:8080`, gib den Code ein und lege dein Passwort fest.
+**5.** Öffne `http://<IP des Rechners>:8080`, gib den Code ein und lege dein Passwort fest.
 
-Ist Port 8080 belegt, ändere in `compose.yaml` die Zeile `ports` zum Beispiel auf `"8090:8080"`.
+**6.** Verbinde unter **Verwaltung → Neue Verbindung → Docker** den ersten Host mit der Adresse `http://docker-tor:2375`. Dein erstes Schiff läuft ein.
 
-### Fertiges Image von Docker Hub
+Ist Port 8080 belegt, ändere die Zeile `ports` zum Beispiel auf `"8090:8080"`.
 
-Statt selbst zu bauen, kannst du das Image laden. Es passt für amd64 und arm64, also auch für einen Raspberry Pi. Es liegt öffentlich unter [vmhomelabde/homefleet](https://hub.docker.com/r/vmhomelabde/homefleet):
-
-```bash
-echo "HOMEFLEET_IMAGE=vmhomelabde/homefleet:latest" >> .env
-```
+### Aktualisieren
 
 ```bash
-docker compose pull && docker compose up -d --no-build
+docker compose pull && docker compose up -d
 ```
 
-Mit dem zweiten Befehl aktualisierst du später auch auf die neueste Version. Für weitere Docker-Hosts gilt dasselbe mit `-f compose.docker-host.yaml`.
+Deine Daten bleiben erhalten.
 
 ## Dienste verbinden
 
-Alles Weitere geht über **Verwaltung → Neue Verbindung**. „Verbindung testen“ prüft die Eingaben vor dem Speichern.
+Alles geht über **Verwaltung → Neue Verbindung**. „Verbindung testen“ prüft die Eingaben vor dem Speichern.
 
 | Dienst | Adresse, Beispiel | Was du brauchst |
 |---|---|---|
@@ -56,45 +144,72 @@ Alles Weitere geht über **Verwaltung → Neue Verbindung**. „Verbindung teste
 | Ollama | `http://192.168.1.12:11434` | ein geladenes Modell |
 | Hermes Agent | `http://192.168.1.12:8642` | `API_SERVER_KEY` |
 
-Läuft ein Dienst auf demselben Rechner, trage dessen IP im Heimnetz ein, nicht `localhost`.
-
-Damit Werte aus mehreren Diensten beim selben Host landen, muss er überall gleich heißen, zum Beispiel `docker-01` als Name der Docker-Verbindung, in Beszel und in Patchhaven.
-
-NAS und andere Geräte legst du unter **Verwaltung → Eigene Hosts** an.
+- Läuft ein Dienst auf demselben Rechner, trage dessen IP im Heimnetz ein, nicht `localhost`.
+- Ein Host muss überall gleich heißen, zum Beispiel `docker-01` als Name der Docker-Verbindung, in Beszel und in Patchhaven. Nur so landen alle Werte beim selben Schiff.
+- NAS und andere Geräte legst du unter **Verwaltung → Eigene Hosts** an.
 
 ## Weitere Docker-Hosts
 
-Kopiere diesen Ordner auf den Rechner und erzeuge dort einen Schlüssel:
+Auf jedem weiteren Rechner läuft nur das kleine Docker-Tor. Lege dort einen Ordner an und erzeuge einen Schlüssel:
+
+```bash
+mkdir -p ~/homefleet-tor && cd ~/homefleet-tor
+```
 
 ```bash
 echo "GATE_KEY=$(openssl rand -hex 24)" >> .env
 ```
 
-```bash
-docker compose -f compose.docker-host.yaml up -d --build
+Speichere im selben Ordner diese `compose.yaml`:
+
+```yaml
+name: homefleet-tor
+services:
+  docker-tor:
+    image: vmhomelabde/homefleet:latest
+    command: ["node", "src/docker-gate.ts"]
+    user: "0"
+    restart: unless-stopped
+    ports: ["2375:2375"]
+    environment:
+      PORT: "2375"
+      GATE_KEY: ${GATE_KEY:?Bitte GATE_KEY in der Datei .env setzen}
+      # ACTIONS: "1"
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
 ```
 
-Trage in der Verwaltung `http://<IP>:2375` und den Schlüssel aus `.env` ein.
+```bash
+docker compose up -d
+```
 
-Das Docker-Tor lässt nur Containerliste, Auslastung, Protokolle und die Systeminfo durch. Container anlegen, Befehle ausführen oder Umgebungsvariablen lesen kann darüber niemand. Der Schlüssel wird unverschlüsselt übertragen. Nutze das Tor nur im eigenen Netz oder über ein VPN.
+Trage danach in der Verwaltung `http://<IP>:2375` und den Schlüssel aus `.env` ein.
 
 ## Aktionen erlauben
 
-Von Haus aus liest Homefleet nur. Schalten erlaubst du je Verbindung mit „Aktionen erlauben“. Für Docker zusätzlich in der Compose-Datei beim `docker-tor` die Zeile `ACTIONS: "1"` einschalten und `docker compose up -d` ausführen. Proxmox braucht für Aktionen einen Token mit dem Recht `VM.PowerMgmt`.
+Von Haus aus liest Homefleet nur. Schalten erlaubst du je Verbindung mit „Aktionen erlauben“. Zusätzlich gilt:
 
-Updates zeigt Homefleet an, eingespielt werden sie in Patchhaven.
+- **Docker:** Beim `docker-tor` die Zeile `ACTIONS: "1"` einschalten und `docker compose up -d` ausführen.
+- **Proxmox:** Der Token braucht das Recht `VM.PowerMgmt`.
+
+Updates zeigt Homefleet nur an, eingespielt werden sie in Patchhaven.
 
 ## Assistent
 
-Mit Ollama bleibt alles im Haus. Das Modell bekommt bei jeder Frage den aktuellen Zustand (Hosts, Container, Störungen, Updates, Logbuch), aber keine Schlüssel, Adressen oder Container-Protokolle, und es kann nichts schalten.
+Mit **Ollama** bleibt alles im Haus. Das Modell bekommt bei jeder Frage den aktuellen Zustand: Hosts, Container, Störungen, Updates und Logbuch. Schlüssel, Adressen und Container-Protokolle bekommt es nicht, und es kann nichts schalten.
 
-Hermes ist selbst ein Agent mit eigenen Werkzeugen, je nach Einstellung auch mit Terminal. Was er darf, begrenzt du in Hermes.
+**Hermes** ist selbst ein Agent mit eigenen Werkzeugen, je nach Einstellung auch mit Terminal. Was er darf, begrenzt du in Hermes.
 
-## Zugriff von außen
+## Sicherheit
 
-Stelle Homefleet nicht offen ins Internet. Empfohlen ist ein VPN. Hinter einem Reverse-Proxy mit HTTPS schaltest du in `compose.yaml` `HTTPS` und `TRUST_PROXY` ein. `TRUST_PROXY` nur dann, wenn Homefleet ausschließlich über den Proxy erreichbar ist.
+- **Nicht offen ins Internet stellen.** Empfohlen ist ein VPN.
+- **Reverse-Proxy mit HTTPS:** Setze beim Dienst `homefleet` unter `environment` die Werte `HTTPS: "1"` und `TRUST_PROXY: "1"`. `TRUST_PROXY` nur, wenn Homefleet ausschließlich über den Proxy erreichbar ist.
+- **Docker-Tor:** Es lässt nur Containerliste, Auslastung, Protokolle und die Systeminfo durch. Container anlegen, Befehle ausführen oder Umgebungsvariablen lesen kann darüber niemand. Der Schlüssel wird unverschlüsselt übertragen, nutze das Tor also nur im eigenen Netz oder über ein VPN.
+- **Zugangsdaten:** Sie liegen verschlüsselt auf dem Server und werden nie an den Browser zurückgegeben.
 
-## Sichern und aktualisieren
+## Daten sichern
 
 Alle Daten liegen im Volume `homefleet-data`. Darin liegt auch `secret.key`, mit dem die Zugangsdaten verschlüsselt sind: Behandle die Sicherung wie ein Passwort.
 
@@ -110,9 +225,17 @@ docker run --rm -v homefleet_homefleet-data:/data -v "$PWD":/ziel alpine tar czf
 docker compose start homefleet
 ```
 
-Für eine neue Version die Dateien ersetzen und erneut `docker compose up -d --build` ausführen. Die Daten bleiben erhalten.
+## Hilfe
 
-## Passwort vergessen
+<details>
+<summary><b>Es ruckelt im Browser</b></summary>
+
+Meist ist die Hardwarebeschleunigung aus. Unter **Verwaltung → Anzeige** steht, welchen Grafikchip der Browser nutzt und ob er mitkommt. Dort wählst du auch die Grafikstufe, bis hin zu „Ohne 3D“. Steht dort SwiftShader, llvmpipe oder „Basic Render“, rechnet der Prozessor statt der Grafikkarte: Schalte dann im Browser die Hardwarebeschleunigung ein.
+
+</details>
+
+<details>
+<summary><b>Passwort vergessen</b></summary>
 
 ```bash
 docker compose exec homefleet node src/main.ts reset-password
@@ -124,16 +247,17 @@ docker compose restart homefleet
 
 Danach steht ein neuer Einrichtungscode im Protokoll. Die Verbindungen bleiben erhalten.
 
-## Ruckelt es im Browser?
+</details>
 
-Unter **Verwaltung → Anzeige** steht, welchen Grafikchip der Browser nutzt und ob er mitkommt. Dort wählst du auch die Grafikstufe, bis hin zu „Ohne 3D“. Steht dort SwiftShader, llvmpipe oder „Basic Render“, rechnet der Prozessor statt der Grafikkarte: Schalte dann im Browser die Hardwarebeschleunigung ein.
-
-## Grenzen dieser Version
+<details>
+<summary><b>Grenzen dieser Version</b></summary>
 
 - Die 3D-Szene zeigt die ersten 20 Hosts mit je 60 Containern. Alle weiteren stehen unter „Dienste“.
 - Ein Konto für alle, keine Benutzerrollen.
 - Keine Benachrichtigungen per Mail oder Push.
 - Verlauf der Hosts: 14 Tage, ein Wert je Minute.
+
+</details>
 
 ## Entwickeln
 
@@ -145,6 +269,15 @@ npm install && npm run check && npm test
 
 Ein neuer Dienst ist ein Objekt vom Typ `Plugin` (`src/types.ts`) mit `poll`, eingetragen in `src/plugins/index.ts`. Das Formular in der Verwaltung entsteht daraus von selbst. Für eine eigene Kachel und Station kommt je ein Eintrag in `web/app.js` (`SV`) und `web/stations.js` dazu.
 
-### Neue Version veröffentlichen
+Aus dem Quellcode bauen und starten:
 
-Version in `package.json` erhöhen, committen und dann einen passenden Tag hochladen, zum Beispiel `v1.0.1`. Der Workflow `.github/workflows/docker.yml` testet, baut und lädt das Image zu Docker Hub hoch. Von Hand startest du ihn unter **Actions → Docker-Image → Run workflow**.
+```bash
+docker compose up -d --build
+```
+
+<details>
+<summary><b>Neue Version veröffentlichen</b></summary>
+
+Version in `package.json` erhöhen, committen und dann einen passenden Tag hochladen, zum Beispiel `v1.1.0`. Der Workflow `.github/workflows/docker.yml` testet, baut und lädt das Image zu Docker Hub hoch. Von Hand startest du ihn unter **Actions → Docker-Image → Run workflow**.
+
+</details>
