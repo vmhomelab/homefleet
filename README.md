@@ -124,6 +124,10 @@ docker compose restart homefleet
 
 Danach steht ein neuer Einrichtungscode im Protokoll. Die Verbindungen bleiben erhalten.
 
+## Ruckelt es im Browser?
+
+Unter **Verwaltung → Anzeige** steht, welchen Grafikchip der Browser nutzt und ob er mitkommt. Dort wählst du auch die Grafikstufe, bis hin zu „Ohne 3D“. Steht dort SwiftShader, llvmpipe oder „Basic Render“, rechnet der Prozessor statt der Grafikkarte: Schalte dann im Browser die Hardwarebeschleunigung ein.
+
 ## Grenzen dieser Version
 
 - Die 3D-Szene zeigt die ersten 20 Hosts mit je 60 Containern. Alle weiteren stehen unter „Dienste“.

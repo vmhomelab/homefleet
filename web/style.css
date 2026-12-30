@@ -99,7 +99,7 @@ u{display:block;height:100%;background:var(--line);border-radius:2px;text-decora
 .dev s{position:absolute;left:50%;top:61%;transform:translate(-50%,-50%);padding:6px 14px;border-radius:8px;background:rgba(38,92,88,.92);color:#d6f2ec;text-decoration:none;font-size:14px;white-space:nowrap}
 .st{width:8px;height:8px;border-radius:50%;background:var(--line);flex:none;display:inline-block}.st.hot{background:var(--hot)}.st.off{background:#7d8f95}
 
-#panel{position:fixed;z-index:3;inset:92px 14px 14px;margin:auto;max-width:1240px;border-radius:16px;background:rgba(17,33,41,.86);border:1px solid var(--bd);backdrop-filter:blur(18px);padding:26px 28px;overflow:auto;animation:rise .5s cubic-bezier(.2,.8,.2,1)}
+#panel{position:fixed;z-index:3;inset:92px 14px 14px;margin:auto;max-width:1240px;border-radius:16px;background:rgba(17,33,41,.93);border:1px solid var(--bd);padding:26px 28px;overflow:auto;animation:rise .5s cubic-bezier(.2,.8,.2,1)}
 #panel h1{font-size:34px;font-weight:400;line-height:1.1;margin-bottom:20px}
 #panel h2{font-size:18px;font-weight:500;margin-bottom:12px}
 .cols{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:14px;margin-bottom:14px}
