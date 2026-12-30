@@ -56,16 +56,17 @@ export const pihole: Plugin = {
 const pk = (c: Conn) => ({ 'X-API-Key': c.secret });
 export const printbuddy: Plugin = {
   type: 'printbuddy', name: 'Printbuddy', group: 'dienst', example: 'http://192.168.1.20:8000', secret: 'API key', secretOptional: true, hint: 'Create the key in the Printbuddy settings.', acts: 'Pause and resume prints',
-  async poll(c) {
-    const headers = pk(c), list = await call<any[]>(c, '/api/v1/printers/', { headers }), problems: Problem[] = [];
+  async poll(c, mem) {
+    const headers = pk(c), list = await call<any[]>(c, '/api/v1/printers/', { headers }), problems: Problem[] = [], done: any[] = [], was: Record<string, { on: boolean; job: string }> = (mem.was ||= {});
     const printers = await pool(list.slice(0, 8), 4, async (p) => {
       const s = await call(c, `/api/v1/printers/${p.id}/status`, { headers }), st = String(s.state || '').toUpperCase(), on = !!s.connected;
       for (const e of (s.hms_errors || []).slice(0, 3)) problems.push({ key: `pb:${c.id}:${p.id}:${e.code}`, sev: 2, host: p.name, src: 'Printbuddy', text: `${p.name} reports error ${e.code ?? ''}`.trim() });
+      const job = s.subtask_name || s.current_print || '', busy = /RUN|PRINT|PREPARE|PAUSE/.test(st), w = was[p.id]; if (on) { if (w?.on && !busy && (/FINISH|COMPLETE|SUCCESS|FAIL|ABORT|CANCEL/.test(st) || (s.progress ?? 0) >= 99)) done.push({ id: String(p.id), n: p.name, job: w.job || job, ok: !/FAIL|ABORT|CANCEL/.test(st) }); was[p.id] = { on: busy, job }; }
       return { id: p.id, n: p.name, on, state: !on ? 'offline' : /RUN|PRINT|PREPARE/.test(st) ? 'printing' : /PAUSE/.test(st) ? 'paused' : 'ready', job: s.subtask_name || s.current_print || '', pct: s.progress ?? null, left: s.remaining_time ?? null, layer: s.layer_num ?? null, layers: s.total_layers ?? null, nozzle: s.temperatures?.nozzle ?? null, bed: s.temperatures?.bed ?? null };
     });
     const [queue, spools] = await Promise.all([call<any[]>(c, '/api/v1/queue/?status=pending', { headers }).catch(() => []), call<any[]>(c, '/api/v1/inventory/spools', { headers }).catch(() => [])]);
     const hosts = printers.map((p): Host => ({ id: p.n, type: 'device', kind: 'printer', conn: c.id, dev: String(p.id), online: p.on, info: '3D printer', facts: [['Status', p.state], ...(p.pct !== null && p.state !== 'ready' ? [['Progress', Math.round(p.pct) + '%'] as [string, string]] : []), ...(p.nozzle !== null ? [['Nozzle', Math.round(p.nozzle) + ' °C'] as [string, string]] : [])] }));
-    return { hosts, problems, data: { printers, queue: queue.filter((q) => q.status === 'pending').slice(0, 12).map((q) => ({ n: q.archive_name || q.library_file_name || 'Job ' + q.id, s: q.print_time_seconds })), spools: spools.filter((s) => !s.archived_at && s.label_weight > 0).map((s) => ({ n: [s.material, s.subtype, s.color_name].filter(Boolean).join(' '), g: Math.max(0, Math.round(s.label_weight - (s.weight_used || 0))), of: s.label_weight })).sort((a, b) => a.g / a.of - b.g / b.of).slice(0, 8) } };
+    return { hosts, problems, done, data: { printers, queue: queue.filter((q) => q.status === 'pending').slice(0, 12).map((q) => ({ n: q.archive_name || q.library_file_name || 'Job ' + q.id, s: q.print_time_seconds })), spools: spools.filter((s) => !s.archived_at && s.label_weight > 0).map((s) => ({ n: [s.material, s.subtype, s.color_name].filter(Boolean).join(' '), g: Math.max(0, Math.round(s.label_weight - (s.weight_used || 0))), of: s.label_weight })).sort((a, b) => a.g / a.of - b.g / b.of).slice(0, 8) } };
   },
   async act(c, _m, name, id) { if (!['pause', 'resume'].includes(name) || !/^\d+$/.test(id)) throw new Error('Unknown action.'); await call(c, `/api/v1/printers/${id}/print/${name}`, { method: 'POST', headers: pk(c) }); }
 };

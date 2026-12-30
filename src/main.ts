@@ -10,6 +10,7 @@ import { ask } from './ai.ts';
 import { createEngine } from './engine.ts';
 import { wallState } from './wall.ts';
 import { PLUGINS } from './plugins/index.ts';
+import { KINDS } from './notify.ts';
 import { openStore } from './store.ts';
 import type { Conn } from './types.ts';
 
@@ -30,8 +31,8 @@ async function packed(path: string): Promise<Packed> {
 class Bad extends Error { code: number; constructor(code: number, t: string) { super(t); this.code = code; } }
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-export function createApp(dir: string, o: { appKey?: string; https?: boolean; proxy?: boolean; log?: (t: string) => void } = {}) {
-  const store = openStore(dir, o.appKey), engine = createEngine(store), log = o.log || console.log;
+export function createApp(dir: string, o: { appKey?: string; https?: boolean; proxy?: boolean; log?: (t: string) => void; wait?: { strain?: number; minute?: number; gone?: number } } = {}) {
+  const store = openStore(dir, o.appKey), engine = createEngine(store, o.wait), log = o.log || console.log;
   let setup = store.hasPassword() ? '' : randomBytes(5).toString('hex'); if (setup) log(`\n  First-time setup: setup code  ${setup}\n`);
   const tries = new Map<string, { n: number; t: number }>();
   const ip = (q: http.IncomingMessage) => (o.proxy ? String(q.headers['x-forwarded-for'] || '').split(',').pop()!.trim() : '') || q.socket.remoteAddress || '';
@@ -44,9 +45,9 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
   function readConn(b: any): Conn {
     const old = b.id ? store.conn(Number(b.id)) : null; if (b.id && !old) throw new Bad(404, 'This connection does not exist.'); const p = PLUGINS[old?.type || str(b.type, 20)]; if (!p) throw new Bad(400, 'Unknown service.');
     const url = str(b.url, 300).replace(/\/+$/, ''), name = str(b.name, 32); if (!name) throw new Bad(400, 'Please enter a name.');
-    if (p.type === 'docker' && url.startsWith('unix:///')) { if (url.includes('..')) throw new Bad(400, 'Invalid path.'); } else { let u: URL; try { u = new URL(url); } catch { throw new Bad(400, 'Please enter a full address, e.g. ' + p.example); } if (!['http:', 'https:', ...(p.type === 'docker' ? ['tcp:'] : [])].includes(u.protocol) || u.username || u.password || u.search || u.hash) throw new Bad(400, 'The address may only contain http:// or https://, name, port and path.'); }
+    if (p.type === 'docker' && url.startsWith('unix:///')) { if (url.includes('..')) throw new Bad(400, 'Invalid path.'); } else { const own = p.scheme; let u: URL; try { u = new URL(url); } catch { throw new Bad(400, 'Please enter a full address, e.g. ' + p.example); } if (own && (u.protocol !== own || !u.hostname || u.username || u.search || u.hash || !/^\/?$/.test(u.pathname))) throw new Bad(400, 'Please enter the address like this: ' + p.example); if (!own && !['http:', 'https:', ...(p.type === 'docker' ? ['tcp:'] : [])].includes(u.protocol) || !own && (u.username || u.password || u.search || u.hash)) throw new Bad(400, 'The address may only contain http:// or https://, name, port and path.'); }
     if (store.conns().some((c) => c.id !== old?.id && c.name.toLowerCase() === name.toLowerCase())) throw new Bad(400, 'This name is already in use.');
-    const same = old && URL.parse(old.url)?.origin === URL.parse(url)?.origin && (old.url.startsWith('unix:') ? old.url === url : true); let secret = typeof b.secret === 'string' ? b.secret.trim().slice(0, 2000) : '';
+    const origin = (t: string) => { const u = URL.parse(t); return u && u.protocol + '//' + u.host; }, same = old && origin(old.url) === origin(url) && (old.url.startsWith('unix:') ? old.url === url : true); let secret = typeof b.secret === 'string' ? b.secret.trim().slice(0, 2000) : '';
     if (!secret && old?.secret && !b.clear) { if (!same || (old.insecure !== !!b.insecure && b.insecure)) throw new Bad(400, 'The address or certificate check has changed. For security, please enter the key again.'); secret = old.secret; }
     if (/[\r\n]/.test(secret)) throw new Bad(400, 'The key must not contain a line break.'); if (p.secret && !p.secretOptional && !secret) throw new Bad(400, `Missing: ${p.secret}.`);
     return { id: old?.id || 0, type: p.type, name, url, user: p.user ? str(b.user, 200) : '', secret, insecure: !!b.insecure, actions: !!b.actions && !!p.acts, enabled: b.enabled !== false, every: Math.min(3600, Math.max(p.type === 'kuma' ? 30 : 10, Number(b.every) || 30)), opt: Object.fromEntries((p.opts || []).map((k) => [k.key, str(b.opt?.[k.key], 120)])) };
@@ -54,6 +55,8 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
   const readHost = (b: any) => { const id = str(b.id, 32), type = str(b.type, 12), check = str(b.check, 260); if (!id) throw new Bad(400, 'Please enter a name.'); if (!['docker', 'proxmox', 'storage', 'network', 'device'].includes(type)) throw new Bad(400, 'Unknown type.'); if (check && !/^\[?[\w.:-]+\]?:\d{1,5}$/.test(check)) throw new Bad(400, 'Please enter a name or IP with a port, e.g. 192.168.1.40:22'); return { id, type, kind: ['router', 'switch', 'pi', 'printer', 'mini'].includes(b.kind) ? b.kind : '', check, on: str(b.on, 32) }; };
   const pubConn = (c: Conn) => ({ id: c.id, type: c.type, name: c.name, url: c.url, user: c.user, hasSecret: !!c.secret, insecure: c.insecure, actions: c.actions, enabled: c.enabled, every: c.every, opt: c.opt });
 
+  // Fehlertexte aus der Eingabeprüfung gehen an den Browser, alles andere ins Protokoll
+  const said = async (f: () => any) => { try { return await f(); } catch (e: any) { throw new Bad(400, e.message); } };
   const api: Record<string, (q: http.IncomingMessage, b: any, u: URL, s: http.ServerResponse) => any> = {
     'GET /api/state': () => engine.state(),
     'GET /api/history': (_q, _b, u) => { const h = Math.min(336, Math.max(1, Number(u.searchParams.get('h')) || 24)); return store.history(str(u.searchParams.get('host'), 64), Date.now() - h * 36e5, Math.max(60_000, Math.round((h * 36e5) / 180 / 60_000) * 60_000)); },
@@ -61,11 +64,19 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
     'GET /api/admin': () => ({ conns: store.conns().map(pubConn), status: engine.status(), own: store.hosts(), wall: store.hasWall(), plugins: Object.values(PLUGINS).map(({ poll: _p, act: _a, detail: _d, ...x }) => x) }),
     'GET /api/view': (_q, _b, u) => { try { return engine.view(Number(u.searchParams.get('conn')) || 0, str(u.searchParams.get('host'), 64)); } catch (e: any) { throw new Bad(404, e.message); } },
     'POST /api/view': async (_q, b) => { try { await engine.setView(Number(b.conn) || 0, str(b.host, 64), b); } catch (e: any) { throw new Bad(400, e.message); } return {}; },
+    'GET /api/alerts': () => ({ settings: engine.notify.settings(), channels: engine.notify.list(), kinds: KINDS, limits: engine.limits('').base }),
+    'POST /api/alerts': (_q, b) => said(() => { if (b.limits) engine.setLimits('', b.limits); engine.notify.setSettings(b); return {}; }),
+    'POST /api/channel': (_q, b) => said(() => ({ id: engine.notify.save(b) })),
+    'POST /api/channel/test': (_q, b) => said(() => engine.notify.test(b)),
+    'POST /api/channel/delete': (_q, b) => { engine.notify.drop(Number(b.id)); return {}; },
+    'GET /api/limits': (_q, _b, u) => engine.limits(str(u.searchParams.get('host'), 64)),
+    'POST /api/limits': (_q, b) => said(() => { const h = str(b.host, 64); if (!h) throw new Error('This host does not exist.'); engine.setLimits(h, b); return {}; }),
+    'POST /api/maintenance': (_q, b) => said(() => { const h = Number(b.hours); if (!Number.isFinite(h) || h > 8760) throw new Error('Unknown period.'); engine.maintain(str(b.host, 64), h); return {}; }),
     'POST /api/conn': (_q, b) => { const c = readConn(b), was = c.id ? store.conn(c.id)! : null; if (was?.type === 'docker') engine.moveView(was.name, c.name); const id = store.saveConn(c); engine.restart(id); return { id }; },
     'POST /api/conn/test': (_q, b) => engine.test(readConn(b)),
     'POST /api/conn/delete': (_q, b) => { store.dropConn(Number(b.id)); engine.moveView('c:' + Number(b.id)); engine.sync(); return {}; },
     'POST /api/host': (_q, b) => { const h = readHost(b), was = str(b.was, 32); if (store.hosts().some((x) => x.id.toLowerCase() === h.id.toLowerCase() && x.id !== was)) throw new Bad(400, 'This name is already in use.'); store.saveHost(h, was); if (was) engine.moveView(was, h.id); engine.scan(); return {}; },
-    'POST /api/host/delete': (_q, b) => { store.dropHost(str(b.id, 32)); return {}; },
+    'POST /api/host/delete': (_q, b) => { store.dropHost(str(b.id, 32)); engine.moveView(str(b.id, 32)); return {}; },
     'POST /api/wall/link': () => { const key = store.wallLink(); store.event(0, 'New wall display link created'); return { key }; },
     'POST /api/wall/off': () => { store.dropWall(); store.event(0, 'Wall display link turned off'); return {}; },
     'POST /api/scan': async () => { await engine.scan(); return {}; },

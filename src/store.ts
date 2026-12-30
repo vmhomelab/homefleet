@@ -28,7 +28,7 @@ export function openStore(dir: string, envKey?: string) {
   const sha = (t: string) => createHash('sha256').update(t).digest('hex');
   const row = (r: any): Conn => { let secret = ''; try { secret = dec(r.secret); } catch { console.error(`Key of “${r.name}” cannot be read. Did secret.key or APP_KEY change?`); } return { ...r, secret, insecure: !!r.insecure, actions: !!r.actions, enabled: !!r.enabled, opt: JSON.parse(r.opt) }; };
   return {
-    get, set, close: () => db.close(),
+    get, set, seal: enc, unseal: (t: string) => { try { return dec(t); } catch { console.error('Saved notification channels cannot be read. Did secret.key or APP_KEY change?'); return ''; } }, close: () => db.close(),
     hasPassword: () => !!get('pw'),
     setPassword(p: string) { const s = randomBytes(16); set('pw', s.toString('base64') + ':' + scryptSync(p, s, 64).toString('base64')); db.exec('DELETE FROM session'); },
     clearPassword() { db.exec("DELETE FROM kv WHERE k='pw'; DELETE FROM session"); },

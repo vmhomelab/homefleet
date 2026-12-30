@@ -12,8 +12,10 @@ export function wallState(s: ReturnType<Engine['state']>) {
   }
   return {
     at: s.at, svc,
-    hosts: s.hosts.map((h) => ({ ...pick(h, ['id', 'type', 'kind', 'conn', 'dev', 'online', 'cpu', 'ram', 'disk', 'on', 'ups', 'sec', 'own', 'off']), units: (h.units || []).slice(0, 60).map((u) => pick(u, ['n', 'k', 'st', 'cpu', 'ram', 'fill', 'bad'])) })),
+    hosts: s.hosts.map((h) => ({ ...pick(h, ['id', 'type', 'kind', 'conn', 'dev', 'online', 'cpu', 'ram', 'disk', 'on', 'ups', 'sec', 'own', 'off', 'full']), units: (h.units || []).slice(0, 60).map((u) => pick(u, ['n', 'k', 'st', 'cpu', 'ram', 'fill', 'bad'])) })),
     // Verbindungsfehler können Adressen nennen, deshalb steht hier nur, welcher Dienst fehlt.
-    problems: s.problems.map((p) => ({ ...pick(p, ['key', 'sev', 'host', 'src', 'since']), text: p.key.startsWith('conn:') ? `No connection to ${s.svc.find((v) => 'conn:' + v.id === p.key)?.name || p.src}` : p.text, ack: !!p.ack }))
+    problems: s.problems.map((p) => ({ ...pick(p, ['key', 'sev', 'host', 'src', 'since']), text: p.key.startsWith('conn:') ? `No connection to ${s.svc.find((v) => 'conn:' + v.id === p.key)?.name || p.src}` : p.text, ack: !!p.ack })),
+    // Notlicht: Eine USV läuft auf Akku
+    power: s.svc.some((v) => v.type === 'nut' && (v.data as any)?.upses?.some((u: any) => u.st === 'battery')) || undefined
   };
 }

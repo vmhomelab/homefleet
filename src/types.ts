@@ -8,18 +8,26 @@ export type Unit = { n: string; k: 'ct' | 'vm' | 'lxc' | 'disk'; st: 'run' | 'st
 export type Host = {
   id: string; type: 'docker' | 'proxmox' | 'storage' | 'network' | 'device'; kind?: string; conn?: number; dev?: string;
   online: boolean | null; cpu?: number | null; ram?: number | null; disk?: number | null; info?: string; on?: string; own?: boolean; units?: Unit[]; can?: boolean; ups?: number; sec?: number; facts?: [string, string][]; off?: string[]; range?: string; hidden?: number;
+  /** Wartung bis (0 = bis auf Weiteres), by = der Host, für den sie eingetragen ist */
+  maint?: { until: number; by: string };
+  /** in so vielen Tagen ist der Speicher voll */
+  full?: number;
 };
 export type Metric = { cpu?: number; ram?: number; disk?: number; online?: boolean; info?: string; units?: Unit[]; disks?: Unit[] };
-export type Problem = { key: string; sev: 1 | 2 | 3; text: string; host?: string; src: string; since?: number; ack?: { at: number; until: number } };
+export type Problem = { key: string; sev: 1 | 2 | 3; text: string; host?: string; src: string; since?: number; ack?: { at: number; until: number; maint?: string } };
 /** Was ein Plugin nach jeder Abfrage liefert. */
 export type Result = {
   data?: Record<string, unknown>; hosts?: Host[]; metrics?: Record<string, Metric>;
   ups?: Record<string, { n: number; sec: number }>; problems?: Problem[];
   /** bleibt auf dem Server */
   keep?: any[];
+  /** gerade beendete Drucke */
+  done?: { id: string; n: string; job: string; ok: boolean }[];
 };
 export type Plugin = {
   type: string; name: string; group: 'host' | 'dienst' | 'ki'; example: string; hint: string;
+  /** eigenes Protokoll statt http, z. B. nut:, und voreingetragene Adresse */
+  scheme?: string; preset?: string;
   user?: string; secret?: string; secretOptional?: boolean; opts?: { key: string; label: string; placeholder?: string }[];
   /** Beschreibt, was „Aktionen erlauben“ hier freischaltet. Fehlt es, kann das Plugin nur lesen. */
   acts?: string;

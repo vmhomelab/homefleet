@@ -3,16 +3,16 @@ import https from 'node:https';
 import type { Conn } from './types.ts';
 
 export class HttpError extends Error { status: number; constructor(status: number, text: string) { super(text); this.status = status; } }
-type Opt = { method?: string; headers?: Record<string, string>; body?: unknown; timeout?: number; raw?: boolean; max?: number };
+type Opt = { method?: string; headers?: Record<string, string>; body?: unknown; timeout?: number; raw?: boolean; max?: number; form?: Record<string, string> };
 
 /** Öffnet eine Anfrage an einen Dienst. Weiterleitungen werden nicht verfolgt, damit kein Schlüssel an eine fremde Adresse gerät. */
 export function open(c: Conn, path: string, o: Opt = {}): Promise<http.IncomingMessage> {
   return new Promise((ok, no) => {
     const sock = c.url.startsWith('unix://') ? c.url.slice(7) : '', base = sock ? 'http://docker' : c.url.replace(/^tcp:/, 'http:').replace(/\/+$/, '');
-    const u = new URL(base + path), body = o.body === undefined ? undefined : JSON.stringify(o.body), lib = u.protocol === 'https:' ? https : http;
+    const u = new URL(base + path), body = o.form ? new URLSearchParams(o.form).toString() : o.body === undefined ? undefined : JSON.stringify(o.body), lib = u.protocol === 'https:' ? https : http;
     const r = lib.request(u, {
       method: o.method || 'GET', ...(sock ? { socketPath: sock } : {}), ...(u.protocol === 'https:' ? { rejectUnauthorized: !c.insecure } : {}),
-      headers: { accept: 'application/json', 'user-agent': 'homefleet', ...(body ? { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) } : {}), ...o.headers }
+      headers: { accept: 'application/json', 'user-agent': 'homefleet', ...(body ? { 'content-type': o.form ? 'application/x-www-form-urlencoded' : 'application/json', 'content-length': String(Buffer.byteLength(body)) } : {}), ...o.headers }
     }, ok);
     r.setTimeout(o.timeout || 10_000, () => r.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })));
     r.on('error', no); r.end(body);
