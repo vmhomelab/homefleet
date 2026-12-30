@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApp } from '../src/main.ts';
+import { createEngine } from '../src/engine.ts';
 import { explain, HttpError } from '../src/http.ts';
 import { allowed } from '../src/docker-gate.ts';
 import { prom } from '../src/plugins/services.ts';
@@ -49,6 +50,18 @@ test('Eigene Hosts, Ausfall und Logbuch', async () => {
   await api('/api/host/delete', { id: 'tot' }); mock.m.nas = true;
   const f = await until(async () => { await api('/api/scan', {}); const j = (await api('/api/state')).j; return j.problems.some((p: any) => p.text === 'Jellyfin is not reachable') && j.problems.filter((p: any) => p.host === 'nas-01').length >= 4 && j; }); assert.equal(host(f, 'nas-01').online, true); assert.ok(!f.problems.some((p: any) => p.text === 'nas-01 is offline')); await until(async () => (await api('/api/events')).j.some((e: any) => e.text === 'Beszel has no contact with nas-01'));
   mock.m.nas = false; await until(async () => (await api('/api/scan', {}), await api('/api/events')).j.some((e: any) => e.text === 'Resolved: Beszel has no contact with nas-01'));
+});
+test('Quittieren hält bis zur Lösung, nach Neustart und nicht bei Verschlimmerung', async () => {
+  const find = async (k: string) => (await api('/api/state')).j.problems.find((p: any) => p.key === k), all = (await api('/api/state')).j.problems, p = all.find((x: any) => x.key.startsWith('ct:')); assert.ok(p && !p.ack);
+  assert.equal((await api('/api/ack', { keys: ['gibt:es:nicht'] })).s, 404); assert.equal((await api('/api/ack', { keys: [p.key], hours: -1 })).s, 400); assert.equal((await api('/api/ack', { keys: [p.key] })).s, 200);
+  const l = (await api('/api/state')).j.problems; assert.equal(l.at(-1).key, p.key, 'Quittiertes steht hinten'); assert.equal(l.at(-1).ack.until, 0); await api('/api/scan', {}); assert.ok((await find(p.key)).ack);
+  assert.ok((await api('/api/events')).j.some((e: any) => e.text === 'Acknowledged: ' + p.text)); assert.equal(JSON.parse(app.store.get('acks')!)[0][0], p.key);
+  const e2 = createEngine(app.store); try { await until(async () => e2.state().problems.find((x) => x.key === p.key)?.ack); } finally { e2.stop(); }
+  assert.equal((await api('/api/ack', { keys: [p.key], undo: true })).s, 200); assert.ok(!(await find(p.key)).ack);
+  // Schlimmer geworden, Frist vorbei, gelöst
+  const old = (v: object) => { app.store.set('acks', JSON.stringify([[p.key, { at: 1, sev: 3, until: 0, ...v }]])); return createEngine(app.store); };
+  for (const [v, shown] of [[{}, true], [{ sev: 1 }, false], [{ until: 5 }, false]] as const) { const e = old(v); try { await until(async () => e.state().svc.every((s) => s.ok) && e.state().problems.some((x) => x.key === p.key)); assert.equal(!!e.state().problems.find((x) => x.key === p.key)!.ack, shown); await e.scan(); assert.equal(app.store.get('acks')!.includes(p.key), shown); } finally { e.stop(); } }
+  app.store.set('acks', JSON.stringify([['weg:0:x', { at: 1, sev: 3, until: 0, gone: 1 }]])); const e = createEngine(app.store); try { await until(async () => e.state().svc.every((s) => s.ok)); await e.scan(); assert.equal(app.store.get('acks'), '[]'); } finally { e.stop(); }
 });
 test('Aktionen nur, wenn sie erlaubt sind', async () => {
   const d = await id('docker'), s = (await api('/api/state')).j, u = host(s, 'docker-01').units.find((x: any) => x.n === 'mealie'); assert.equal((await api('/api/act', { conn: d, name: 'stop', target: u.id })).s, 200); assert.ok(mock.m.stopped.has(u.id));

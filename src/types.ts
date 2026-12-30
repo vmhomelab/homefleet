@@ -8,7 +8,7 @@ export type Host = {
   online: boolean | null; cpu?: number | null; ram?: number | null; disk?: number | null; info?: string; on?: string; own?: boolean; units?: Unit[]; can?: boolean; ups?: number; sec?: number; facts?: [string, string][];
 };
 export type Metric = { cpu?: number; ram?: number; disk?: number; online?: boolean; info?: string; units?: Unit[]; disks?: Unit[] };
-export type Problem = { key: string; sev: 1 | 2 | 3; text: string; host?: string; src: string; since?: number };
+export type Problem = { key: string; sev: 1 | 2 | 3; text: string; host?: string; src: string; since?: number; ack?: { at: number; until: number } };
 /** Was ein Plugin nach jeder Abfrage liefert. */
 export type Result = {
   data?: Record<string, unknown>; hosts?: Host[]; metrics?: Record<string, Metric>;

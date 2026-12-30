@@ -10,6 +10,9 @@ const low = (s: string) => s.trim().toLowerCase(), short = (s: string) => low(s)
 /** Fragt alle Dienste reihum ab und fügt die Antworten zu einem Gesamtbild zusammen. */
 export function createEngine(store: Store) {
   const live = new Map<number, Live>(), checks = new Map<string, { ok: boolean; at: number; fails: number }>(), since = new Map<string, number>(JSON.parse(store.get('since') || '[]')), started = Date.now();
+  // Quittierungen gelten bis zur Lösung (until 0) oder bis zu einem Zeitpunkt. gone merkt sich, seit wann das Problem weg ist.
+  type Ack = { at: number; sev: number; until: number; gone?: number };
+  const acks = new Map<string, Ack>(JSON.parse(store.get('acks') || '[]')), saveAcks = () => store.set('acks', JSON.stringify([...acks])), holds = (a: Ack, p: Problem) => p.sev <= a.sev && (!a.until || a.until > Date.now());
   let stopped = false, first = true;
   const fresh = (): Live => ({ mem: {}, res: {}, ok: null, error: '', at: 0, ms: 0, fails: 0 });
 
@@ -55,7 +58,8 @@ export function createEngine(store: Store) {
       if (h.online !== false && (h.disk ?? 0) >= 90) problems.push({ key: 'disk:' + h.id, sev: 2, host: h.id, src: 'Homefleet', text: `Storage ${Math.round(h.disk!)}% full` });
     }
     for (const p of problems) { p.since ??= since.get(p.key) ?? Date.now(); if (p.host) { const h = hosts.find((x) => low(x.id) === low(p.host!) || short(x.id) === short(p.host!)); if (h) p.host = h.id; } }
-    problems.sort((a, b) => b.sev - a.sev || a.since! - b.since!);
+    for (const p of problems) { const a = acks.get(p.key); p.ack = a && holds(a, p) ? { at: a.at, until: a.until } : undefined; }
+    problems.sort((a, b) => +!!a.ack - +!!b.ack || b.sev - a.sev || a.since! - b.since!);
     return { conns, hosts, problems };
   }
   let before = new Map<string, string>(), dirty = '';
@@ -65,6 +69,13 @@ export function createEngine(store: Store) {
     for (const p of problems) if (!since.has(p.key)) { since.set(p.key, p.since!); if (!first && p.sev > 1) store.event(p.sev, p.text); }
     for (const [k, t] of before) if (!now.has(k) && !/^(bk|ph|uc):/.test(k)) store.event(0, 'Resolved: ' + t);
     for (const k of since.keys()) if (!now.has(k)) since.delete(k); before = now; first = false; const j = JSON.stringify([...since]); if (j !== dirty) { dirty = j; store.set('since', j); }
+    // Schlimmer geworden oder Frist vorbei: wieder melden. Kurz weg gilt noch nicht als gelöst, und ein stummer Dienst sagt nichts aus.
+    let changed = false; for (const [k, a] of acks) {
+      const p = problems.find((x) => x.key === k), src = Number(k.split(':')[1]);
+      if (p) { if (a.gone) { delete a.gone; changed = true; } if (!holds(a, p)) { acks.delete(k); changed = true; store.event(p.sev, 'Reported again: ' + p.text); } }
+      else if (conns.some((c) => c.id === src && live.get(src)?.ok !== true)) continue;
+      else if (!a.gone) { a.gone = Date.now(); changed = true; } else if (Date.now() - a.gone > 5 * 60_000) { acks.delete(k); changed = true; }
+    } if (changed) saveAcks();
   }
   function sampleAll() { const ts = Math.floor(Date.now() / 60_000) * 60_000; for (const h of assemble().hosts) if (h.online !== false && (h.cpu != null || h.ram != null || h.disk != null)) store.sample(ts, h.id, h.cpu ?? null, h.ram ?? null, h.disk ?? null); }
   const timers = [setInterval(() => probes().then(track), 30_000), setInterval(sampleAll, 60_000), setInterval(() => store.tidy(), 6 * 36e5)]; timers.forEach((t) => t.unref()); probes(); sync();
@@ -81,6 +92,11 @@ export function createEngine(store: Store) {
       const l = live.get(id) || fresh(); try { await p.act(c, l.mem, name, target); } catch (e) { throw new Error(explain(e)); } store.event(0, `Action “${name}” via ${c.name}${target && target.length < 40 ? ': ' + target : ''}`); setTimeout(() => poll(id), 1200).unref();
     },
     async detail(id: number, what: string, target: string) { const c = store.conn(id), p = c && PLUGINS[c.type]; if (!c || !p?.detail || !c.enabled) throw new Error('This connection does not exist.'); try { return await p.detail(c, live.get(id)?.mem || {}, what, target); } catch (e) { throw new Error(explain(e)); } },
+    /** Quittiert Probleme oder nimmt das zurück. hours 0 heißt: bis zur Lösung. */
+    ack(keys: string[], hours: number, undo: boolean) {
+      let n = 0; for (const p of assemble().problems) { if (!keys.includes(p.key) || !!p.ack !== undo) continue; n++; if (undo) acks.delete(p.key); else acks.set(p.key, { at: Date.now(), sev: p.sev, until: hours ? Date.now() + hours * 36e5 : 0 }); store.event(0, (undo ? 'Acknowledgement removed: ' : 'Acknowledged: ') + p.text); }
+      if (n) saveAcks(); return n;
+    },
     async scan() { await Promise.all([probes(), ...[...live.keys()].map(poll)]); track(); }
   };
 }
