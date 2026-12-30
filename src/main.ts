@@ -11,6 +11,7 @@ import { createEngine } from './engine.ts';
 import { wallState } from './wall.ts';
 import { PLUGINS } from './plugins/index.ts';
 import { KINDS } from './notify.ts';
+import { lands } from './geo.ts';
 import { forReader, scrub, thaw } from './past.ts';
 import { dropLink, saveLink, showAll, startPage } from './start.ts';
 import { MAIN, openStore, type User } from './store.ts';
@@ -33,7 +34,7 @@ async function packed(path: string): Promise<Packed> {
 class Bad extends Error { code: number; constructor(code: number, t: string) { super(t); this.code = code; } }
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-export function createApp(dir: string, o: { appKey?: string; https?: boolean; proxy?: boolean; log?: (t: string) => void; wait?: { strain?: number; minute?: number; gone?: number } } = {}) {
+export function createApp(dir: string, o: { appKey?: string; https?: boolean; proxy?: boolean; log?: (t: string) => void; wait?: { strain?: number; minute?: number; gone?: number; relay?: string } } = {}) {
   const store = openStore(dir, o.appKey), engine = createEngine(store, o.wait), log = o.log || console.log;
   let setup = store.hasPassword() ? '' : randomBytes(5).toString('hex'); if (setup) log(`\n  First-time setup: setup code  ${setup}\n`);
   const tries = new Map<string, { n: number; t: number }>();
@@ -71,6 +72,13 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
     'POST /api/start/delete': (_q, b) => { dropLink(store, str(b.id, 200)); return {}; },
     'POST /api/start/all': () => { showAll(store); return {}; },
     'POST /api/look': (_q, b) => { engine.setLook(b); return {}; },
+    'GET /api/fleet': () => ({ ...engine.fleet(), lands: lands().map((l) => [l.cc, l.name]).sort((a, b) => a[1].localeCompare(b[1])) }),
+    'POST /api/fleet': (_q, b) => said(() => { engine.setFleet(b); return {}; }),
+    'POST /api/wake': (_q, b) => said(async () => { await engine.wake(str(b.host, 64)); return {}; }),
+    'GET /api/power': () => engine.power(),
+    'GET /api/backups': () => engine.backups(),
+    'GET /api/report': () => engine.week(),
+    'POST /api/report': () => { const n = engine.notify.report(engine.week()); if (!n) throw new Bad(400, 'Please add and enable a channel first.'); return { n }; },
     'GET /api/users': () => ({ main: MAIN, users: store.users() }),
     'POST /api/user': (_q, b, _u, _s, me) => {
       const name = str(b.name, 32), role = b.role === 'admin' ? 'admin' : 'read', p = String(b.password || ''), old = store.users().find((x) => x.name.toLowerCase() === name.toLowerCase());
@@ -113,7 +121,7 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
     }
   };
   // Mehr als das darf ein Konto, das nur lesen kann, nicht aufrufen. Neue Adressen sind damit von selbst gesperrt.
-  const READ = new Set(['GET /api/state', 'GET /api/past', 'GET /api/history', 'GET /api/events', 'GET /api/start', 'POST /api/logout']);
+  const READ = new Set(['GET /api/state', 'GET /api/past', 'GET /api/history', 'GET /api/events', 'GET /api/start', 'GET /api/power', 'GET /api/backups', 'POST /api/logout']);
   const server = http.createServer(async (q, s) => {
     const u = new URL(q.url || '/', 'http://x'), send = (code: number, v: unknown) => { if (!s.headersSent) { s.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); s.end(JSON.stringify(v)); } };
     for (const [k, v] of Object.entries({ 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY' })) s.setHeader(k, v);

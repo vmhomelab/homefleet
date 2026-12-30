@@ -6,7 +6,7 @@ export type Conn = {
 };
 /** Netzwerkverkehr in Byte je Sekunde. Manche Dienste kennen nur die Summe. */
 export type Net = { rx?: number; tx?: number; sum?: number };
-export type Unit = { n: string; k: 'ct' | 'vm' | 'lxc' | 'disk'; st: 'run' | 'stop' | 'restart'; id?: string; img?: string; port?: string; cpu?: number; ram?: number; fill?: number; info?: string; bad?: boolean; net?: Net };
+export type Unit = { n: string; k: 'ct' | 'vm' | 'lxc' | 'disk'; st: 'run' | 'stop' | 'restart'; id?: string; img?: string; port?: string; cpu?: number; ram?: number; fill?: number; info?: string; bad?: boolean; net?: Net; /** Stand der Sicherung */ bk?: 'ok' | 'old' | 'none' | 'job' | 'skip'; bkAt?: number };
 export type Host = {
   id: string; type: 'docker' | 'proxmox' | 'storage' | 'network' | 'device'; kind?: string; conn?: number; dev?: string;
   online: boolean | null; cpu?: number | null; ram?: number | null; disk?: number | null; info?: string; on?: string; own?: boolean; units?: Unit[]; can?: boolean; ups?: number; sec?: number; facts?: [string, string][]; off?: string[]; range?: string; hidden?: number;
@@ -15,9 +15,15 @@ export type Host = {
   net?: Net;
   /** in so vielen Tagen ist der Speicher voll */
   full?: number;
+  /** ausgeschaltet, darf das aber sein; wake: lässt sich wecken; waking: Weckpaket ist unterwegs */
+  asleep?: boolean; wake?: boolean; waking?: boolean;
+  /** Leistung in Watt, Stand der Sicherungen an Bord und wohin gerade gesichert wird ('' = unbekannt) */
+  watt?: number; bk?: 'ok' | 'old' | 'none'; saving?: string;
+  /** Hosts, auf die dieser angewiesen ist */
+  needs?: { id: string; bad: boolean }[];
 };
 export type Metric = { cpu?: number; ram?: number; disk?: number; online?: boolean; info?: string; units?: Unit[]; disks?: Unit[]; net?: Net };
-export type Problem = { key: string; sev: 1 | 2 | 3; text: string; host?: string; src: string; since?: number; ack?: { at: number; until: number; maint?: string } };
+export type Problem = { key: string; sev: 1 | 2 | 3; text: string; host?: string; src: string; since?: number; ack?: { at: number; until: number; maint?: string; /** Ursache: der ausgefallene oder schlafende Knoten, an dem es hängt */ cause?: string; asleep?: boolean }; /** hängt daran */ hits?: string[] };
 /** Was ein Plugin nach jeder Abfrage liefert. */
 export type Result = {
   data?: Record<string, unknown>; hosts?: Host[]; metrics?: Record<string, Metric>;

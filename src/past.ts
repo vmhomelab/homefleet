@@ -14,8 +14,8 @@ const KEEP: Record<string, Record<string, string[] | true>> = {
 /** Verkleinert ein Gesamtbild für das Archiv. */
 export function freeze(s: State): Buffer {
   const v = {
-    at: s.at, hosts: s.hosts.map((h) => ({ ...pick(h, ['id', 'type', 'kind', 'conn', 'dev', 'online', 'cpu', 'ram', 'disk', 'info', 'on', 'ups', 'sec', 'own', 'off', 'full', 'maint', 'net', 'facts']), units: (h.units || []).slice(0, 100).map((u) => pick(u, ['n', 'k', 'st', 'cpu', 'ram', 'fill', 'bad', 'img'])) })),
-    problems: s.problems.map((p) => pick(p, ['key', 'sev', 'host', 'src', 'text', 'since', 'ack'])),
+    at: s.at, hosts: s.hosts.map((h) => ({ ...pick(h, ['id', 'type', 'kind', 'conn', 'dev', 'online', 'cpu', 'ram', 'disk', 'info', 'on', 'ups', 'sec', 'own', 'off', 'full', 'maint', 'net', 'facts', 'asleep', 'watt', 'bk', 'saving', 'needs']), units: (h.units || []).slice(0, 100).map((u) => pick(u, ['n', 'k', 'st', 'cpu', 'ram', 'fill', 'bad', 'img', 'bk'])) })),
+    problems: s.problems.map((p) => pick(p, ['key', 'sev', 'host', 'src', 'text', 'since', 'ack', 'hits'])),
     svc: s.svc.map((x) => { const d: any = x.data, k = KEEP[x.type]; return { ...pick(x, ['id', 'type', 'name', 'ok', 'at', 'off', 'maint']), data: d && k ? Object.fromEntries(Object.entries(k).filter(([n]) => d[n] !== undefined).map(([n, f]) => [n, f === true ? d[n] : d[n].map((o: any) => pick(o, f))])) : null }; })
   };
   return gzipSync(JSON.stringify(v, (_k, n) => (typeof n === 'number' && !Number.isInteger(n) ? Math.round(n * 10) / 10 : n)));
@@ -27,7 +27,7 @@ export const scrub = (t: string) => t.replace(PRIVATE, '…');
 /** Ansicht für Konten, die nur lesen: ohne Adressen, Fehlertexte und das Surfverhalten einzelner Geräte. */
 export function forReader(s: any) {
   return {
-    ...s, hosts: s.hosts.map((h: any) => ({ ...h, can: undefined })),
+    ...s, hosts: s.hosts.map((h: any) => ({ ...h, can: undefined, wake: undefined })),
     problems: s.problems.map((p: any) => ({ ...p, text: p.key.startsWith('conn:') ? 'No connection to ' + (s.svc.find((v: any) => 'conn:' + v.id === p.key)?.name || p.src) : scrub(p.text) })),
     svc: s.svc.map((v: any) => { const d = v.data && { ...v.data }; if (d && (v.type === 'adguard' || v.type === 'pihole')) for (const k of ['log', 'topClients', 'topBlocked']) if (d[k]) d[k] = []; if (d && Array.isArray(d.peers)) d.peers = d.peers.map(({ ip: _i, ...p }: any) => p); if (d && v.type === 'unifi') d.devices = d.devices.map(({ ip: _i, ...x }: any) => x); if (d && (v.type === 'traefik' || v.type === 'npm')) d.routes = d.routes?.map((r: any) => ({ ...r, to: '' }));
       return { ...v, url: '', can: false, error: v.error ? 'No connection' : '', data: d }; })

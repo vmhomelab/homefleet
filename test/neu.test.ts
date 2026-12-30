@@ -62,5 +62,5 @@ test('Startseite: automatische und eigene Links, Freigabe', async () => {
 });
 test('Datenverkehr und Aussehen', async () => {
   const a = new Map(), b = new Map(), c = new Map(), d = new Map(); assert.equal(rate(a, b, 'x', 0, 0, 1000), undefined); assert.deepEqual(rate(b, c, 'x', 5000, 1000, 6000), { rx: 1000, tx: 200 }); assert.deepEqual(rate(c, d, 'x', 5000, 1000, 11000), { rx: 1000, tx: 200 }, 'stehender Zähler behält den Wert kurz'); assert.equal(rate(d, new Map(), 'x', 10, 10, 90000), undefined, 'zurückgesetzter Zähler');
-  assert.ok(host(await state(), 'router-01').net.rx > 0); await api('/api/look', { storm: false, boats: 'x' }); assert.deepEqual((await state()).look, { time: true, storm: false, boats: true });
+  assert.ok(host(await state(), 'router-01').net.rx > 0); await api('/api/look', { storm: false, boats: 'x' }); assert.deepEqual((await state()).look, { time: true, storm: false, boats: true, sound: false });
 });

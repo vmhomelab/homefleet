@@ -2,10 +2,10 @@ name: homefleet
 services:
   homefleet:
     build: .
-    image: ${HOMEFLEET_IMAGE:-homefleet:1.6.0}
+    image: ${HOMEFLEET_IMAGE:-homefleet:1.7.0}
     restart: unless-stopped
     ports: ["8080:8080"]
-    volumes: ["homefleet-data:/data"]
+    volumes: ["homefleet-data:/data", "homefleet-wake:/run/homefleet"]
     environment:
       TZ: Europe/Berlin
       # Behind a reverse proxy with HTTPS, enable both lines:
@@ -20,7 +20,7 @@ services:
   # Exposes only the parts of this host's Docker socket that Homefleet needs.
   docker-tor:
     build: .
-    image: ${HOMEFLEET_IMAGE:-homefleet:1.6.0}
+    image: ${HOMEFLEET_IMAGE:-homefleet:1.7.0}
     command: ["node", "src/docker-gate.ts"]
     user: "0"
     restart: unless-stopped
@@ -34,9 +34,26 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # Only needed for Wake-on-LAN: docker compose --profile wake up -d
+  # A wake-up packet has to come from the home network, which a normal container cannot reach.
+  # This helper can do nothing else and takes orders only from Homefleet, not over the network.
+  wake:
+    profiles: [wake]
+    build: .
+    image: ${HOMEFLEET_IMAGE:-homefleet:1.7.0}
+    command: ["node", "src/wake-gate.ts"]
+    network_mode: host
+    restart: unless-stopped
+    volumes: ["homefleet-wake:/run/homefleet"]
+    healthcheck: { disable: true }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
 networks:
   docker-api:
     internal: true
 
 volumes:
   homefleet-data:
+  homefleet-wake:

@@ -1,6 +1,6 @@
 # Der leere Datenordner entsteht auf dem Baurechner, so braucht der Bau für arm64 keine Emulation.
 FROM --platform=$BUILDPLATFORM node:24-alpine AS prep
-RUN mkdir /data
+RUN mkdir -p /data /homefleet
 
 FROM node:24-alpine
 WORKDIR /app
@@ -8,6 +8,7 @@ COPY package.json ./
 COPY src ./src
 COPY web ./web
 COPY --from=prep --chown=node:node /data /data
+COPY --from=prep --chown=node:node /homefleet /run/homefleet
 USER node
 ENV NODE_ENV=production DATA_DIR=/data PORT=8080
 VOLUME /data

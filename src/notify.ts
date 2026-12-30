@@ -2,6 +2,7 @@ import { call, explain, HttpError } from './http.ts';
 import { sendMail } from './smtp.ts';
 import type { Conn, Problem } from './types.ts';
 import type { Store } from './store.ts';
+import { clock, dayOf } from './report.ts';
 
 export type Channel = { id: number; type: string; name: string; enabled: boolean; url: string; user: string; secret: string; to: string; from: string; port: number; tls: 'tls' | 'starttls' | 'none'; insecure: boolean };
 type Field = { key: 'url' | 'user' | 'secret' | 'to' | 'from' | 'port' | 'tls'; label: string; placeholder?: string; optional?: boolean; preset?: string };
@@ -12,14 +13,15 @@ export const KINDS: Record<string, { name: string; hint: string; fields: Field[]
   email: { name: 'E-mail', cert: true, hint: 'Sends through your own mailbox. Many providers require an app password.', fields: [{ key: 'url', label: 'Mail server', placeholder: 'e.g. smtp.example.com' }, { key: 'tls', label: 'Encryption', preset: 'tls' }, { key: 'port', label: 'Port', preset: '465' }, { key: 'user', label: 'User name', optional: true }, { key: 'secret', label: 'Password', optional: true }, { key: 'from', label: 'Sender', placeholder: 'homefleet@example.com' }, { key: 'to', label: 'Recipients, separated by commas' }] },
   webhook: { name: 'Webhook', cert: true, hint: 'Sends JSON by POST with title, message, severity and the list of problems, for example to n8n, Node-RED or Home Assistant.', fields: [{ key: 'url', label: 'Address', placeholder: 'http://192.168.1.20:5678/webhook/homefleet' }, { key: 'secret', label: 'Bearer token', optional: true }] }
 };
-export type Settings = { min: 2 | 3; resolved: boolean; prints: boolean; grace: number; quiet: boolean; from: string; until: string; crit: boolean; tz: string; link: string };
-const START: Settings = { min: 2, resolved: true, prints: true, grace: 1, quiet: false, from: '22:00', until: '07:00', crit: true, tz: 'UTC', link: '' };
+export type Settings = { min: 2 | 3; resolved: boolean; prints: boolean; grace: number; quiet: boolean; from: string; until: string; crit: boolean; tz: string; link: string; /** Wochenbericht: Wochentag (0 = Sonntag), Uhrzeit und Kanal (0 = alle) */ week: boolean; wday: number; wtime: string; wto: number };
+const START: Settings = { min: 2, resolved: true, prints: true, grace: 1, quiet: false, from: '22:00', until: '07:00', crit: true, tz: 'UTC', link: '', week: false, wday: 1, wtime: '08:00', wto: 0 };
 type Msg = { title: string; text: string; sev: number; problems?: { text: string; severity: string; host?: string; source: string }[] };
 const LEVEL = ['info', 'info', 'warning', 'critical'], DOT = ['🟢', '🔵', '🟡', '🔴'], s = (v: unknown, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 export function readSettings(b: any, old: Settings): Settings {
-  const n = { ...old }; if (b.min !== undefined) n.min = Number(b.min) === 3 ? 3 : 2; for (const k of ['resolved', 'prints', 'quiet', 'crit'] as const) if (b[k] !== undefined) n[k] = !!b[k]; if (b.grace !== undefined) n.grace = Math.min(60, Math.max(0, Math.round(Number(b.grace)) || 0));
-  for (const k of ['from', 'until'] as const) if (b[k] !== undefined) { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(b[k])) throw new Error('Please enter the time as hh:mm.'); n[k] = b[k]; }
+  const n = { ...old }; if (b.min !== undefined) n.min = Number(b.min) === 3 ? 3 : 2; for (const k of ['resolved', 'prints', 'quiet', 'crit', 'week'] as const) if (b[k] !== undefined) n[k] = !!b[k]; if (b.grace !== undefined) n.grace = Math.min(60, Math.max(0, Math.round(Number(b.grace)) || 0));
+  if (b.wday !== undefined) n.wday = Math.min(6, Math.max(0, Math.round(Number(b.wday)) || 0)); if (b.wto !== undefined) n.wto = Number(b.wto) || 0;
+  for (const k of ['from', 'until', 'wtime'] as const) if (b[k] !== undefined) { if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(b[k])) throw new Error('Please enter the time as hh:mm.'); n[k] = b[k]; }
   if (b.tz !== undefined) { try { new Intl.DateTimeFormat('en', { timeZone: s(b.tz, 60) }); n.tz = s(b.tz, 60) || 'UTC'; } catch { throw new Error('Unknown time zone.'); } }
   if (b.link !== undefined) { const l = s(b.link, 200).replace(/\/+$/, ''), u = l && URL.parse(l); if (l && (!u || !/^https?:$/.test(u.protocol) || u.username)) throw new Error('The address for links must start with http:// or https://.'); n.link = l; } return n;
 }
@@ -65,17 +67,21 @@ export function createNotifier(store: Store, t: { minute?: number; gone?: number
       const now = Date.now(), on = channels.some((c) => c.enabled), fresh: Problem[] = [], back: string[] = [];
       for (const p of problems) { gone.delete(p.key); const was = sent.get(p.key); if (p.ack) { sent.delete(p.key); continue; } if (p.sev < set.min || (was && was.sev >= p.sev)) continue; if (on && (now - (p.since || now) < set.grace * minute || night(p.sev))) continue; sent.set(p.key, { sev: p.sev, text: p.text }); if (on) fresh.push(p); }
       for (const [k, v] of sent) { if (problems.some((p) => p.key === k)) continue; if (muted(k)) { sent.delete(k); gone.delete(k); continue; } if (silent(k)) continue; const g = gone.get(k) ?? now; gone.set(k, g); if (now - g < wait || (on && set.resolved && night(v.sev))) continue; sent.delete(k); gone.delete(k); if (on && set.resolved) back.push(v.text); }
-      if (fresh.length) { const sev = Math.max(...fresh.map((p) => p.sev)), one = fresh.length === 1, line = (p: Problem) => [p.host && !p.text.includes(p.host) ? p.host : '', p.src].filter(Boolean).join(', '); all({ sev, title: one ? fresh[0].text : `${fresh.length} new problems`, text: one ? `${sev === 3 ? 'Outage' : 'Warning'}, reported by ${line(fresh[0])}` : fresh.slice(0, 15).map((p) => `${DOT[p.sev]} ${p.text} (${line(p)})`).join('\n') + (fresh.length > 15 ? `\nand ${fresh.length - 15} more` : ''), problems: fresh.map((p) => ({ text: p.text, severity: LEVEL[p.sev], host: p.host, source: p.src })) }); }
+      if (fresh.length) { const sev = Math.max(...fresh.map((p) => p.sev)), one = fresh.length === 1, line = (p: Problem) => [p.host && !p.text.includes(p.host) ? p.host : '', p.src].filter(Boolean).join(', '), also = (p: Problem) => (p.hits?.length ? `Also affected: ${p.hits.slice(0, 6).join(', ')}${p.hits.length > 6 ? ` and ${p.hits.length - 6} more` : ''}` : ''); all({ sev, title: one ? fresh[0].text : `${fresh.length} new problems`, text: one ? `${sev === 3 ? 'Outage' : 'Warning'}, reported by ${line(fresh[0])}${also(fresh[0]) && '\n' + also(fresh[0])}` : fresh.slice(0, 15).map((p) => `${DOT[p.sev]} ${p.text} (${line(p)})${also(p) && '\n   ' + also(p)}`).join('\n') + (fresh.length > 15 ? `\nand ${fresh.length - 15} more` : ''), problems: fresh.map((p) => ({ text: p.text, severity: LEVEL[p.sev], host: p.host, source: p.src })) }); }
       if (back.length) all({ sev: 0, title: back.length === 1 ? 'Resolved: ' + back[0] : `${back.length} problems resolved`, text: back.length === 1 ? 'Everything is fine again.' : back.slice(0, 15).map((b) => '🟢 ' + b).join('\n') });
       if (later.length && !night(0)) { later.forEach(all); later = []; }
       const j = JSON.stringify([...sent]); if (j !== dirty) { dirty = j; store.set('sent', j); }
     },
     /** Fertige oder abgebrochene Drucke */
     print(printer: string, job: string, ok: boolean) { if (!set.prints || !channels.some((c) => c.enabled)) return; const m: Msg = { sev: ok ? 0 : 2, title: `${printer}: print ${ok ? 'finished' : 'failed'}`, text: job || 'Unnamed print' }; if (night(0)) later = [...later, m].slice(-20); else all(m); },
-    settings: () => set, setSettings(b: any) { set = readSettings(b, set); store.set('alerts', JSON.stringify(set)); },
+    /** Zeit für den Wochenbericht? War Homefleet zur eingestellten Zeit aus, kommt er später am selben Tag. */
+    due() { if (!set.week || !channels.some((c) => c.enabled && (!set.wto || c.id === set.wto))) return false; const c = clock(Date.now(), set.tz), d = dayOf(Date.now(), set.tz); if (c.wd !== set.wday || c.t < set.wtime || store.get('reported') === d) return false; store.set('reported', d); return true; },
+    report(m: Msg) { const l = channels.filter((c) => c.enabled && (!set.wto || c.id === set.wto)); l.forEach((c) => push(c, m)); return l.length; },
+    quiet: () => isQuiet(set, Date.now()),
+    settings: () => set, setSettings(b: any) { const was = set.week + set.wtime + set.wday; set = readSettings(b, set); if (set.week && was !== set.week + set.wtime + set.wday) { const c = clock(Date.now(), set.tz); store.set('reported', c.wd === set.wday && c.t >= set.wtime ? dayOf(Date.now(), set.tz) : ''); } store.set('alerts', JSON.stringify(set)); },
     list: () => channels.map(({ secret, ...c }) => ({ ...c, hasSecret: !!secret, status: status.get(c.id) })),
     save(b: any) { const c = readChannel(b, channels); if (c.id) channels = channels.map((x) => (x.id === c.id ? c : x)); else { if (channels.length >= 20) throw new Error('No more than 20 channels.'); c.id = Math.max(0, ...channels.map((x) => x.id)) + 1; channels = [...channels, c]; } status.delete(c.id); keep(); return c.id; },
-    drop(id: number) { channels = channels.filter((c) => c.id !== id); keep(); },
+    drop(id: number) { channels = channels.filter((c) => c.id !== id); keep(); if (set.wto === id) { set = { ...set, wto: 0 }; store.set('alerts', JSON.stringify(set)); } },
     async test(b: any) { const c = readChannel(b, channels); try { await send(c, { sev: 0, title: 'Test message', text: 'Homefleet can reach you here.' }, set.link); return { ok: true }; } catch (e) { return { ok: false, error: explain(e) }; } },
     stop() { stopped = true; timers.forEach(clearTimeout); }
   };

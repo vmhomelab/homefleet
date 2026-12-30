@@ -54,16 +54,27 @@ export const proxmox: Plugin = {
   async poll(c, mem) {
     const meter: Meter = new Map(), res = (await call(c, '/api2/json/cluster/resources', { headers: pve(c) })).data as any[], problems: Problem[] = [];
     const nodes = res.filter((x) => x.type === 'node'); if (!nodes.length) throw new Error('The token cannot see any nodes. Is the PVEAuditor role on “/” missing?');
-    const backups: any[] = [];
-    await pool(nodes.filter((n) => n.status === 'online'), 4, async (n) => { try { for (const t of (await call(c, `/api2/json/nodes/${encodeURIComponent(n.node)}/tasks?typefilter=vzdump&limit=12`, { headers: pve(c) })).data) if (t.endtime) backups.push({ node: n.node, id: t.id || '', at: t.starttime * 1000, end: t.endtime * 1000, ok: t.status === 'OK', text: String(t.status || '').slice(0, 140) }); } catch { /* Recht fehlt: dann ohne Sicherungen */ } });
-    backups.sort((a, b) => b.at - a.at); const fail = backups.filter((b) => !b.ok && b.at > Date.now() - 36 * 36e5 && !backups.some((o) => o.ok && o.node === b.node && o.id === b.id && o.at > b.at));
+    const backups: any[] = [], running: any[] = [], now = Date.now(), on = nodes.filter((n) => n.status === 'online'), path = (n: any) => `/api2/json/nodes/${encodeURIComponent(n.node)}`, get = async (p: string) => (await call(c, p, { headers: pve(c), timeout: 20_000 }).catch(() => null))?.data || [];
+    await pool(on, 4, async (n) => { try { for (const t of (await call(c, `/api2/json/nodes/${encodeURIComponent(n.node)}/tasks?typefilter=vzdump&limit=50`, { headers: pve(c) })).data) if (t.endtime) backups.push({ node: n.node, id: t.id || '', at: t.starttime * 1000, end: t.endtime * 1000, ok: t.status === 'OK', text: String(t.status || '').slice(0, 140) }); } catch { /* Recht fehlt: dann ohne Sicherungen */ } });
+    await pool(on, 4, async (n) => { for (const t of await get(`${path(n)}/tasks?source=active&typefilter=vzdump`)) if (!t.endtime) running.push({ node: n.node, id: t.id || '', at: t.starttime * 1000 }); });
+    // Aufträge und vorhandene Sicherungen ändern sich selten. Ohne das Recht, Speicher einzusehen, bleibt die Liste leer.
+    if (!mem.bk || now - mem.bkAt > 5 * 60_000) {
+      const files = new Map<string, { at: number; via: string }>(), seen = new Set<string>(), jobs = (await get('/api2/json/cluster/backup') as any[]).filter((j) => j.enabled !== 0);
+      await pool(res.filter((x) => x.type === 'storage' && /\bbackup\b/.test(x.content || '') && x.status !== 'unknown' && on.some((n) => n.node === x.node) && !(x.shared && seen.has(x.storage)) && seen.add(x.storage)).slice(0, 40), 3, async (x) => { for (const f of await get(`${path(x)}/storage/${encodeURIComponent(x.storage)}/content?content=backup`)) { const k = String(f.vmid), at = f.ctime * 1000; if (f.vmid && at > (files.get(k)?.at || 0)) files.set(k, { at, via: x.storage }); } });
+      mem.bk = { files, jobs }; mem.bkAt = now;
+    }
+    backups.sort((a, b) => b.at - a.at); const guests = res.filter((x) => (x.type === 'qemu' || x.type === 'lxc') && !x.template).map((x) => {
+      const id = String(x.vmid), list = (t: any) => String(t || '').split(/[,;\s]+/).includes(id), job = mem.bk.jobs.some((j: any) => (!j.node || j.node === x.node) && (j.all ? !list(j.exclude) : j.pool ? j.pool === x.pool : list(j.vmid))), f = mem.bk.files.get(id);
+      // Sammelläufe nennen ihre Gäste nicht. Sie zählen nur für Gäste, die in einem Auftrag stehen.
+      const t = backups.find((b) => b.ok && b.node === x.node && (b.id === id || (!b.id && job))); return { id, job, last: Math.max(f?.at || 0, t?.end || 0) || null, via: f && f.at >= (t?.at || 0) ? f.via : '' };
+    }); const fail = backups.filter((b) => !b.ok && b.at > Date.now() - 36 * 36e5 && !backups.some((o) => o.ok && o.node === b.node && o.id === b.id && o.at > b.at));
     fail.forEach((b) => problems.push({ key: `bk:${c.id}:${b.node}:${b.id}:${b.at}`, sev: 2, host: b.node, src: 'Proxmox', text: `Backup ${b.id ? 'of ' + b.id + ' ' : ''}failed`, since: b.end }));
     const hosts = nodes.map((n): Host => ({
       id: n.node, type: 'proxmox', conn: c.id, online: n.status === 'online', can: c.actions, cpu: n.cpu === undefined ? null : n.cpu * 100, ram: pct(n.mem, n.maxmem) ?? null, disk: pct(n.disk, n.maxdisk) ?? null, info: 'Proxmox VE',
       units: res.filter((x) => (x.type === 'qemu' || x.type === 'lxc') && x.node === n.node && !x.template).sort((a, b) => a.vmid - b.vmid).map((x): Unit => ({ n: String(x.name || x.vmid), k: x.type === 'lxc' ? 'lxc' : 'vm', id: `${x.node}/${x.type}/${x.vmid}`, st: x.status === 'running' ? 'run' : 'stop', img: `ID ${x.vmid}`, cpu: x.status === 'running' ? (x.cpu || 0) * 100 : 0, ram: pct(x.mem, x.maxmem), net: x.status === 'running' ? rate(mem.net || new Map(), meter, x.id || String(x.vmid), x.netin, x.netout) : undefined }))
     })); mem.net = meter; for (const h of hosts) h.net = total(h.units!.map((u) => u.net));
     const seen = new Set<string>(), storage = res.filter((x) => x.type === 'storage' && x.maxdisk && !(x.shared && seen.has(x.storage)) && seen.add(x.storage)).map((x) => ({ n: x.storage, node: x.shared ? '' : x.node, used: x.disk || 0, total: x.maxdisk }));
-    return { hosts, problems, data: { backups: backups.slice(0, 40), storage } };
+    return { hosts, problems, data: { backups: backups.slice(0, 40), storage, guests, running } };
   },
   async act(c, _m, name, id) { const m = /^([\w.-]+)\/(qemu|lxc)\/(\d+)$/.exec(id), a = ({ start: 'start', stop: 'shutdown', restart: 'reboot' } as any)[name]; if (!m || !a) throw new Error('Unknown action.'); await call(c, `/api2/json/nodes/${m[1]}/${m[2]}/${m[3]}/status/${a}`, { method: 'POST', headers: pve(c), timeout: 20_000 }); }
 };

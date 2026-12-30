@@ -23,6 +23,7 @@ export function openStore(dir: string, envKey?: string) {
     CREATE TABLE IF NOT EXISTS conn(id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, user TEXT NOT NULL, secret TEXT NOT NULL, insecure INTEGER NOT NULL, actions INTEGER NOT NULL, enabled INTEGER NOT NULL, every INTEGER NOT NULL, opt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS host(id TEXT PRIMARY KEY, type TEXT NOT NULL, kind TEXT NOT NULL, chk TEXT NOT NULL, on_ TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sample(ts INTEGER NOT NULL, host TEXT NOT NULL, cpu REAL, ram REAL, disk REAL, PRIMARY KEY(host, ts)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS day(day TEXT NOT NULL, host TEXT NOT NULL, up INTEGER NOT NULL, n INTEGER NOT NULL, wh REAL, PRIMARY KEY(day, host)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS event(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, sev INTEGER NOT NULL, text TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS snap(ts INTEGER PRIMARY KEY, v BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS user(name TEXT PRIMARY KEY COLLATE NOCASE, pw TEXT NOT NULL, role TEXT NOT NULL);
@@ -72,8 +73,13 @@ export function openStore(dir: string, envKey?: string) {
     dropHost: (id: string) => { db.prepare('DELETE FROM host WHERE id=?').run(id); },
     sample(ts: number, host: string, cpu: number | null, ram: number | null, disk: number | null) { db.prepare('INSERT OR REPLACE INTO sample VALUES(?,?,?,?,?)').run(ts, host, cpu, ram, disk); },
     history: (host: string, since: number, step: number) => db.prepare('SELECT (ts/?)*? AS ts, avg(cpu) AS cpu, avg(ram) AS ram, avg(disk) AS disk FROM sample WHERE host=? AND ts>=? GROUP BY 1 ORDER BY 1').all(step, step, host, since),
+    // Tagessummen je Host: Minuten erreichbar, Minuten insgesamt und Wattstunden. Der leere Name steht für den gemessenen Gesamtverbrauch.
+    tally(day: string, host: string, up: number, n: number, wh: number | null) { db.prepare('INSERT INTO day VALUES(?,?,?,?,?) ON CONFLICT(day,host) DO UPDATE SET up=up+excluded.up, n=n+excluded.n, wh=CASE WHEN excluded.wh IS NULL THEN wh ELSE coalesce(wh,0)+excluded.wh END').run(day, host, up, n, wh); },
+    days: (from: string, to = '9999') => db.prepare('SELECT day, host, up, n, wh FROM day WHERE day>=? AND day<=? ORDER BY day').all(from, to) as { day: string; host: string; up: number; n: number; wh: number | null }[],
+    renameDays(a: string, b: string) { db.prepare('UPDATE OR IGNORE day SET host=? WHERE host=?').run(b, a); },
+    log: (since: number, max = 2000) => db.prepare('SELECT ts, sev, text FROM event WHERE ts>=? ORDER BY id LIMIT ?').all(since, max) as { ts: number; sev: number; text: string }[],
     event(sev: number, text: string) { db.prepare('INSERT INTO event(ts,sev,text) VALUES(?,?,?)').run(Date.now(), sev, text); },
     events: (n = 60) => db.prepare('SELECT ts,sev,text FROM event ORDER BY id DESC LIMIT ?').all(n),
-    tidy() { db.prepare('DELETE FROM sample WHERE ts<?').run(Date.now() - 14 * 864e5); db.prepare('DELETE FROM snap WHERE ts<?').run(Date.now() - 14 * 864e5); db.prepare('DELETE FROM event WHERE ts<?').run(Date.now() - 90 * 864e5); }
+    tidy() { db.prepare('DELETE FROM sample WHERE ts<?').run(Date.now() - 14 * 864e5); db.prepare('DELETE FROM snap WHERE ts<?').run(Date.now() - 14 * 864e5); db.prepare('DELETE FROM event WHERE ts<?').run(Date.now() - 90 * 864e5); db.prepare('DELETE FROM day WHERE day<?').run(new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10)); }
   };
 }
