@@ -47,6 +47,7 @@ Click your way in: from the fleet to a ship, and from there into a single contai
 - **Set up in the browser:** add connections in the admin area and test them before saving.
 - **Tells you when something breaks:** messages through ntfy, Telegram, Discord, e-mail or a webhook, with quiet hours.
 - **Looks ahead:** warns before a disk is full, with limits you set for each host.
+- **Network globe:** fly from your fleet to a globe that shows throughput, clients and DNS filters of UniFi, AdGuard and Pi-hole. The places on it are made up for the picture.
 - **Time travel:** move a slider to see how the fleet looked at any time in the last 14 days.
 - **Start page:** links to all your services in one place, with search.
 - **Several users:** give family members an account that can only look.

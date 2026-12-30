@@ -2,6 +2,7 @@
 // Speicher sind Tanklager, Kleingeräte schwimmen auf Bojen.
 import * as T from './three.js';
 import { furnish, themeOf } from './interior.js';
+import { createGlobe } from './globe.js';
 
 const W = 2.15, D = 2.6;
 const CYAN = new T.Color('#1fc4dc'), HOT = new T.Color('#ff7a24');
@@ -276,9 +277,9 @@ export function float(o, u, x, z, rot, k = 1) {
 // Feines Netz in der Mitte, grobes am Rand
 export function seaMesh(mat, far, n = 140) { const g = new T.PlaneGeometry(2, 2, n, n), p = g.attributes.position, f = (v) => Math.sign(v) * (Math.abs(v) * 45 + Math.abs(v) ** 6 * (far - 45)); for (let i = 0; i < p.count; i++) p.setXY(i, f(p.getX(i)), f(p.getY(i))); const m = new T.Mesh(g, mat); m.rotation.x = -Math.PI / 2; m.position.y = -0.9; m.renderOrder = 1; m.frustumCulled = false; return m; }
 export const makeSea = (uS, uD, fogC) => shader({
-    uniforms: { uOc: { value: 5 }, t: { value: 0 }, uHot: { value: 0 }, uHP: { value: new T.Vector2() }, fog: { value: fogC }, uDen: { value: 0.012 }, uK: { value: 1 }, uC0: { value: new T.Vector2() }, uS: { value: uS }, uD: { value: uD }, uN: { value: 0 }, uOff: { value: new T.Vector2() }, uAmp: { value: 0 }, uFl: { value: 0 }, uWl: { value: 1 }, uGl: { value: 0 }, uDim: { value: 1 }, uSun: { value: new T.Vector3(-0.75, 0.42, -0.55) }, uSunC: { value: new T.Color(0.5, 0.66, 0.7) }, uDeep: { value: new T.Color(0.006, 0.022, 0.032) }, uUp: { value: new T.Color(0.07, 0.145, 0.17) } },
+    uniforms: { uOc: { value: 5 }, t: { value: 0 }, uHot: { value: 0 }, uHP: { value: new T.Vector2() }, fog: { value: fogC }, uDen: { value: 0.012 }, uK: { value: 1 }, uC0: { value: new T.Vector2() }, uS: { value: uS }, uD: { value: uD }, uN: { value: 0 }, uOff: { value: new T.Vector2() }, uAmp: { value: 0 }, uFl: { value: 0 }, uWl: { value: 1 }, uGl: { value: 0 }, uGP: { value: new T.Vector2(0, 2) }, uDim: { value: 1 }, uSun: { value: new T.Vector3(-0.75, 0.42, -0.55) }, uSunC: { value: new T.Color(0.5, 0.66, 0.7) }, uDeep: { value: new T.Color(0.006, 0.022, 0.032) }, uUp: { value: new T.Color(0.07, 0.145, 0.17) } },
     vertexShader: 'varying vec3 w;' + SWELL + 'void main(){ vec4 q=modelMatrix*vec4(position,1.0); w=q.xyz; q.y+=swell(w.xz); gl_Position=projectionMatrix*viewMatrix*q; }',
-    fragmentShader: `varying vec3 w; uniform float t,uHot,uDen,uK,uFl,uWl,uGl,uDim; uniform vec3 fog,uSun,uSunC,uDeep,uUp; uniform vec2 uHP,uC0,uOff; uniform vec4 uS[${MAX}]; uniform vec4 uD[${MAX}]; uniform int uN;
+    fragmentShader: `varying vec3 w; uniform float t,uHot,uDen,uK,uFl,uWl,uGl,uDim; uniform vec3 fog,uSun,uSunC,uDeep,uUp; uniform vec2 uHP,uC0,uOff,uGP; uniform vec4 uS[${MAX}]; uniform vec4 uD[${MAX}]; uniform int uN;
       uniform int uOc;
       float h2(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
       // Rauschen mit Steigung: ein Durchgang liefert Wellenhöhe und Neigung zugleich.
@@ -302,7 +303,7 @@ export const makeSea = (uS, uD, fogC) => shader({
           float e=ns(k*.7+vec2(t*.22,-t*.17)).x-.5; if(uD[i].z<.5){ vec2 b=abs(k)-uS[i].zw; col*=mix(.62,1.0,smoothstep(-2.0,2.5,max(b.x,b.y)+e)); }
           if(o>3.6) continue; float g=max(o+e*.9,0.0), lap=.5+.5*sin(g*3.4-t*1.25+e*7.0);
           col*=mix(.45,1.0,1.0-exp(-max(o,0.0)*1.15)); col+=vec3(.35,.5,.54)*(exp(-g*1.5)*.16+lace(k*1.5)*(exp(-g*1.5)*.5+exp(-g*.85)*lap*lap*.32))*smoothstep(3.6,2.2,o)*.62; }
-        if(uGl>0.0) col+=vec3(.10,.55,.66)*uGl*(exp(-length((w.xz-vec2(0.0,2.0))*vec2(1.0,.42))*.2)*(.12+c*.45));
+        if(uGl>0.0) col+=vec3(.10,.55,.66)*uGl*(exp(-length((w.xz-uGP)*vec2(1.0,.42))*.2)*(.12+c*.45));
         if(uHot>0.0) col+=vec3(1.0,.28,.05)*uHot*.13*exp(-length(w.xz-uHP)*.32)*(.5+c);
         float f=1.0-exp(-pow(D*uDen,2.0)); gl_FragColor=vec4(mix(col*uDim,fog*(1.0+left*1.6*(1.0-smoothstep(1.0,2.6,D*uDen))),f),1.0); }`
   });
@@ -388,6 +389,10 @@ export function createScene(canvas, opt) {
 
   const items = new Map(); let lines = [], list = [];
   const HOME = { az: AZ, el: 0.52, r: 60, x: 0, y: 0, z: 0 }, view = { ...HOME }, goal = { ...HOME }; let fly = null, loc = { h: '', u: '' }, w = 2, h = 2, narrow = false;
+  // Die Weltkugel steht weit hinter der Flotte über dem Wasser. Sie entsteht erst beim ersten Besuch.
+  const GX = -Math.sin(AZ) * 190, GZ = -Math.cos(AZ) * 190, GLOBE = { az: AZ, el: 0.09, r: 34, x: GX, y: 6.6, z: GZ }; let ball = null, net = false, turn = -0.95;
+  // Abstand so, dass die Kugel samt Ring zwischen die Karten links und rechts passt
+  const fitBall = () => { GLOBE.r = narrow || w < 1000 ? 34 : clamp(25.7 * h / Math.max(200, w - 48 - 2 * clamp(w * 0.26, 290, 380)), 32, 58); };
   const taken = () => new Set([...items.values()].map((o) => o.slot));
   function frameAll() {
     let a = 1e9, b = -1e9, c = 1e9, d = -1e9; items.forEach((o) => { if (o.out) return; const [u, v] = SLOT[o.slot]; const q = Math.max(o.hx, o.hz * 0.92); a = Math.min(a, u - q); b = Math.max(b, u + q); c = Math.min(c, v); d = Math.max(d, v); }); if (a > b) { a = b = c = d = 0; }
@@ -402,7 +407,7 @@ export function createScene(canvas, opt) {
       o = build(x); const t = taken(); o.slot = old >= 0 && !t.has(old) ? old : x.slot != null && !t.has(x.slot) ? x.slot : SLOT.findIndex((_, k) => !t.has(k)); o.h = x; o.sig = sig; const [u, v] = SLOT[o.slot]; o.x = u * rx[0] + v * fx[0]; o.z = u * rx[1] + v * fx[1]; o.rot = TURN[x.type] ?? 0; o.sp = spawn === x.id && !still.matches ? 0 : 1; o.ph = i * 1.7;
       o.g.rotation.y = o.rot; o.g.position.set(o.x, o.y, o.z); o.g.visible = o.sp > 0; scene.add(o.g); items.set(x.id, o);
     });
-    list = hs.map((x) => x.id).filter((id) => items.has(id)); frameAll(); cables(); if (!loc.h && !run) go(HOME, 1.6); wake();
+    list = hs.map((x) => x.id).filter((id) => items.has(id)); frameAll(); cables(); if (!loc.h && !run && !net) go(HOME, 1.6); wake();
   }
   // Neue Messwerte übernehmen, ohne die Kamera zu bewegen
   function refresh(hs) { hs.forEach((x) => { const o = items.get(x.id); if (o && !o.out) { o.h = x; o.units.forEach((q) => { q.u = (x.units || []).find((u) => u.n === q.u.n) || q.u; }); } }); wake(); }
@@ -452,7 +457,7 @@ export function createScene(canvas, opt) {
   let level = '', auto = true, q = null, dpr = 1, xray = false, run = null, slow = 0, seen = 0, last = 0, side = 0, lift = 0, force = true, mov = false, busy = 0;
   function use(l) { level = l; q = QUAL[l]; slow = seen = 0; sea.uniforms.uOc.value = q.oc; if (q.aa && rt.samples !== q.aa) { rt.samples = q.aa; rt.dispose(); } size(); wake(); }
   function setQuality(l) { auto = !QUAL[l]; use(auto ? (soft && !still.matches ? 'minimal' : narrow ? 'mittel' : 'hoch') : l); }
-  function size() { const b = canvas.parentElement.getBoundingClientRect(); w = Math.max(2, b.width); h = Math.max(2, b.height); narrow = w < 900; force = true; dpr = Math.min(1.75, devicePixelRatio || 1, Math.sqrt(q.px / (w * h))); R.setPixelRatio(dpr); R.setSize(w, h, false); if (q.aa) { const x = Math.floor(w * dpr), y = Math.floor(h * dpr); rt.setSize(x, y); bloom.setSize(x, y); } cam.aspect = w / h; if (items.size) { frameAll(); if (!loc.h && !fly) Object.assign(goal, HOME); } }
+  function size() { const b = canvas.parentElement.getBoundingClientRect(); w = Math.max(2, b.width); h = Math.max(2, b.height); narrow = w < 900; force = true; dpr = Math.min(1.75, devicePixelRatio || 1, Math.sqrt(q.px / (w * h))); R.setPixelRatio(dpr); R.setSize(w, h, false); if (q.aa) { const x = Math.floor(w * dpr), y = Math.floor(h * dpr); rt.setSize(x, y); bloom.setSize(x, y); } ball?.size(Math.floor(h * dpr)); fitBall(); if (net && !fly) goal.r = GLOBE.r; cam.aspect = w / h; if (items.size) { frameAll(); if (!loc.h && !fly && !net) Object.assign(goal, HOME); } }
   new ResizeObserver(() => { size(); wake(); }).observe(canvas.parentElement);
 
   const v = new T.Vector3();
@@ -464,7 +469,7 @@ export function createScene(canvas, opt) {
   function go(to, dur) { const g = { ...to }; g.az = view.az + Math.atan2(Math.sin(g.az - view.az), Math.cos(g.az - view.az)); Object.assign(goal, g); if (still.matches) { Object.assign(view, g); fly = null; } else { const d = Math.hypot(view.x - g.x, view.z - g.z); fly = { t: 0, dur, from: { ...view }, up: Math.min(16, d * 0.3) }; } wake(); }
   const wpos = (o, x, y, z) => { const c = Math.cos(o.rot), s = Math.sin(o.rot); return { x: o.x + x * c + z * s, y: o.y + y, z: o.z - x * s + z * c }; };
   function visit(hid, un) {
-    if (run) { const r = run; run = null; opt.onProgress(1); if (!r.found) opt.onFound(); } const was = loc; loc = { h: hid || '', u: un || '' }; const o = items.get(hid); if (!o) { loc = { h: '', u: '' }; go(HOME, 1.9); return; }
+    if (run) { const r = run; run = null; opt.onProgress(1); if (!r.found) opt.onFound(); } const was = loc; net = false; loc = { h: hid || '', u: un || '' }; const o = items.get(hid); if (!o) { loc = { h: '', u: '' }; go(HOME, 1.9); return; }
     const c = un && o.units.find((q) => q.u.n === un); if (c) { c.up = o.top + 1.15 - c.y; const p = wpos(o, c.g.position.x, c.y + c.up + c.h * 0.42, c.g.position.z); go({ ...p, az: o.rot + 1.22, el: 0.3, r: 8.6 }, 1.9); } else { const p = wpos(o, 0, o.top * 0.55, o.mz * 0.6); go({ ...p, az: o.rot + 1.02, el: 0.4, r: o.view }, was.h === hid ? 1.4 : 2.3); }
   }
 
@@ -475,9 +480,15 @@ export function createScene(canvas, opt) {
   }
   const LEN = 9.8;
   function scan(intro) {
-    if (still.matches) { opt.onProgress(1); opt.onFound(); opt.onDone(); return; } if (run && !run.found) opt.onFound(); run = { t: 0, intro, found: false }; loc = { h: '', u: '' };
+    if (still.matches) { opt.onProgress(1); opt.onFound(); opt.onDone(); return; } if (run && !run.found) opt.onFound(); run = { t: 0, intro, found: false }; net = false; loc = { h: '', u: '' };
     if (intro) { const o = items.get(list[0]); if (o) { const p = wpos(o, 0, 1.6, o.mz); Object.assign(view, { ...p, az: o.rot + 0.35, el: 0.16, r: 19 }); } go(HOME, 5.2); fly.up = 0; } else go(HOME, 1.8);
     items.forEach((o) => [...o.units, o.body].forEach((c) => { if (c) { c.cut = c.a = c.f = 0; } })); wake();
+  }
+  // Zur Weltkugel und zurück. quick springt, wenn die Szene danach ohnehin verdeckt ist.
+  function network(on, quick) {
+    if (on === net) return; net = on; hov = { h: '', u: '' };
+    if (on) { if (run) { const r = run; run = null; opt.onProgress(1); if (!r.found) opt.onFound(); opt.onDone(); } if (!ball) { ball = createGlobe(shader); ball.g.position.x = GX; ball.g.position.z = GZ; ball.g.rotation.y = AZ; scene.add(ball.g); ball.size(Math.floor(h * dpr)); } go(GLOBE, 3); return; }
+    const l = loc; loc = { h: '', u: '' }; if (quick) { Object.assign(view, HOME); go(HOME, 0.1); } if (l.h) visit(l.h, l.u); else if (!quick) go(HOME, 2.6);
   }
   let raf = 0, T0 = performance.now(), time = 4;
   function frame(now) {
@@ -491,6 +502,8 @@ export function createScene(canvas, opt) {
     const den = clamp(0.62 / rr, 0.006, 0.021) * air.update(dt, time, [...items.values()], h, S, level === 'minimal'); scene.fog.density = den; const su = sea.uniforms; su.t.value = time; su.uDen.value = den; su.uK.value = Math.max(0.6, view.r / 29.5); su.uC0.value.set(view.x, view.z);
     // Die Hosts liegen vor Anker, das Wasser strömt in Fahrtrichtung der Schiffe an ihnen vorbei.
     const low = level === 'minimal' || S; off += low ? 0 : dt * 2.2; water.geometry = low ? flat : wavy; su.uAmp.value = low ? 0 : 0.75 * (1 + air.now.wind); su.uFl.value = off; su.uOff.value.set(STREAM[0] * off, STREAM[1] * off); su.uWl.value = 0.42; water.position.x = view.x; water.position.z = view.z;
+    // Unterwegs bleibt die Kugel sichtbar, bis die Kamera wieder bei der Flotte ist.
+    if (ball) { const d = Math.hypot(view.x - GX, view.z - GZ), k = clamp(1.5 - d / 80, 0, 1); ball.g.visible = net || d < 170; if (!S) turn += dt * 0.035; if (ball.g.visible) ball.tick(time, turn, S, opt.open?.()); su.uGl.value = k; su.uGP.value.set(GX + Math.sin(AZ) * 2, GZ + Math.cos(AZ) * 2); }
     let n = 0, hotO = null; beam.visible = false;
     if (!S) sail = (sail + dt) % 1e5;
     items.forEach((o, id) => {
@@ -522,7 +535,7 @@ export function createScene(canvas, opt) {
     su.uN.value = n; const ht = hotO && (!run || run.found) ? 1 : 0; su.uHot.value += (ht - su.uHot.value) * (S ? 1 : 1 - Math.exp(-dt * 4)); if (hotO) { su.uHP.value.set(hotO.x, hotO.z); glow.position.set(hotO.x + 1, 3.4, hotO.z + 1); } glow.intensity = su.uHot.value * 90;
     traffic(low);
     lines.forEach((l) => { const u = l.o.material.uniforms, q = (l.a === hotO || l.b === hotO) && ht, mt = l.b.h.maint; u.tl.value = q || mt ? 0 : time; u.c.value.copy(q ? HOT : mt ? YELLOW : l.base); u.a.value = (l.b.sp < 1 ? 0 : 1) * (loc.h ? 0.35 : 0.8); });
-    probes.forEach((p, i) => { const id = lead || list[(Math.floor(time / 7 + i * 0.5) * 2 + i) % Math.max(1, list.length)], o = items.get(loc.h || id); if (o && !(lead && list.indexOf(lead) % 2 !== i)) p.tgt.set(o.x, 1, o.z); p.aim.lerp(p.tgt, S ? 1 : 1 - Math.exp(-dt * (run ? 2.4 : 0.8))); const s = i ? 1 : -1; p.g.position.set(p.aim.x + rx[0] * s * 8 - fx[0] * 3, 10.5 + Math.sin(time * 0.9 + i * 2) * 0.3 - i, p.aim.z + rx[1] * s * 8 - fx[1] * 3); p.r2.rotation.z = time * 3; p.cone.position.copy(p.g.position); p.cone.lookAt(p.aim); p.cone.scale.set(1, 1, p.g.position.distanceTo(p.aim) * 1.12); const show = !loc.h; p.g.visible = p.cone.visible = show; p.cone.material.uniforms.a.value = run ? 0.1 : 0.03; });
+    probes.forEach((p, i) => { const id = lead || list[(Math.floor(time / 7 + i * 0.5) * 2 + i) % Math.max(1, list.length)], o = items.get(loc.h || id); if (o && !(lead && list.indexOf(lead) % 2 !== i)) p.tgt.set(o.x, 1, o.z); p.aim.lerp(p.tgt, S ? 1 : 1 - Math.exp(-dt * (run ? 2.4 : 0.8))); const s = i ? 1 : -1; p.g.position.set(p.aim.x + rx[0] * s * 8 - fx[0] * 3, 10.5 + Math.sin(time * 0.9 + i * 2) * 0.3 - i, p.aim.z + rx[1] * s * 8 - fx[1] * 3); p.r2.rotation.z = time * 3; p.cone.position.copy(p.g.position); p.cone.lookAt(p.aim); p.cone.scale.set(1, 1, p.g.position.distanceTo(p.aim) * 1.12); const show = !loc.h && !net; p.g.visible = p.cone.visible = show; p.cone.material.uniforms.a.value = run ? 0.1 : 0.03; });
     inside.intensity = li ? li.intensity : 0; if (li) li.getWorldPosition(inside.position);
     extras(); if (q.aa) post(); else R.render(scene, cam); if (opt.onFrame) opt.onFrame(project);
 // Kommen die Bilder dauerhaft zu spät, geht es eine Stufe tiefer.
@@ -535,10 +548,11 @@ export function createScene(canvas, opt) {
   // Bedienung
   const ray = new T.Raycaster(), P = new T.Vector2(); let pm = 0, at = null, dr = null, hov = { h: '', u: '' }, lock = 0;
   function hit(e) {
+    if (net) return { h: '', u: '' };
     const b = canvas.getBoundingClientRect(); P.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1); ray.setFromCamera(P, cam); const cast = (l) => { const vis = l.map((q) => q.visible); l.forEach((q) => { q.visible = true; }); const r = ray.intersectObjects(l, false)[0]; l.forEach((q, i) => { q.visible = vis[i]; }); return r && r.object; };
     const cur = items.get(loc.h); if (cur) { const q = cast(cur.units.map((c) => c.s)); if (q) return { h: loc.h, u: q.userData.o.u.n }; } const q = cast([...items.values()].filter((o) => !o.out).flatMap((o) => o.picks)); return q ? { h: q.userData.host, u: '' } : { h: '', u: '' };
   }
-  const range = () => (loc.u ? [2.6, 16] : loc.h ? [9, 46] : [26, 140]);
+  const range = () => (net ? [18, 60] : loc.u ? [2.6, 16] : loc.h ? [9, 46] : [26, 140]);
   function zoom(f) { fly = null; const [a, b] = range(); goal.r = clamp(goal.r * f, a, b); wake(); }
   canvas.addEventListener('pointerdown', (e) => { dr = { x: e.clientX, y: e.clientY, az: 0, el: 0, mv: false }; canvas.setPointerCapture(e.pointerId); });
   canvas.addEventListener('pointermove', (e) => {
@@ -548,11 +562,11 @@ export function createScene(canvas, opt) {
   canvas.addEventListener('pointerleave', () => { at = null; if (hov.h) { hov = { h: '', u: '' }; opt.onHover('', ''); } });
   const end = (e) => { if (dr && !dr.mv && e.type === 'pointerup') { const q = hit(e); opt.onPick(q.h, q.u); } dr = null; }; canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
   // Mausrad: hineinzoomen betritt den Host unter dem Zeiger, herauszoomen verlässt ihn wieder.
-  canvas.addEventListener('wheel', (e) => { if (narrow) return; e.preventDefault(); if (performance.now() < lock) return; const f = 1 + clamp(e.deltaY, -120, 120) * 0.0012, base = loc.u ? 8.6 : loc.h ? items.get(loc.h).view : HOME.r, r = goal.r * f; if (f < 1 && r < base * 0.72 && hov.h && !loc.u && (hov.u || !loc.h)) { lock = performance.now() + 1300; opt.onPick(hov.h, hov.u); return; } if (f > 1 && loc.h && r > base * 1.35) { lock = performance.now() + 1300; opt.onBack(); return; } zoom(f); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { if (narrow) return; e.preventDefault(); if (performance.now() < lock) return; const f = 1 + clamp(e.deltaY, -120, 120) * 0.0012; if (net) { zoom(f); return; } const base = loc.u ? 8.6 : loc.h ? items.get(loc.h).view : HOME.r, r = goal.r * f; if (f < 1 && r < base * 0.72 && hov.h && !loc.u && (hov.u || !loc.h)) { lock = performance.now() + 1300; opt.onPick(hov.h, hov.u); return; } if (f > 1 && loc.h && r > base * 1.35) { lock = performance.now() + 1300; opt.onBack(); return; } zoom(f); }, { passive: false });
 
   ['pointermove', 'pointerdown', 'wheel'].forEach((e) => canvas.addEventListener(e, () => { busy = performance.now() + 700; }, { passive: true }));
   setQuality(opt.quality);
-  return { setQuality, info: () => ({ gpu, soft, level, auto, load: slow, size: [Math.round(w * dpr), Math.round(h * dpr)] }), refresh, setHosts, scan, visit, project, wake, zoom, setSky(st, power, more) { air.set(st, power, more); boatsOn = more?.boats !== false; wake(); }, get boats() { return boats.count; }, setXray(b) { xray = b; wake(); }, isScanning: () => !!run, get count() { return R.info.render.calls; } };
+  return { setQuality, info: () => ({ gpu, soft, level, auto, load: slow, size: [Math.round(w * dpr), Math.round(h * dpr)] }), refresh, setHosts, scan, visit, network, project, wake, zoom, setSky(st, power, more) { air.set(st, power, more); boatsOn = more?.boats !== false; wake(); }, get boats() { return boats.count; }, setXray(b) { xray = b; wake(); }, isScanning: () => !!run, get count() { return R.info.render.calls; } };
 }
 
 // Kleine Einzelansicht in der Gerätekarte
