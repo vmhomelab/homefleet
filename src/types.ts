@@ -1,11 +1,13 @@
 export type Conn = {
   id: number; type: string; name: string; url: string; user: string; secret: string;
   insecure: boolean; actions: boolean; enabled: boolean; every: number; opt: Record<string, string>;
+  /** gewählter Zeitraum, leer = Vorgabe des Dienstes */
+  range?: string;
 };
 export type Unit = { n: string; k: 'ct' | 'vm' | 'lxc' | 'disk'; st: 'run' | 'stop' | 'restart'; id?: string; img?: string; port?: string; cpu?: number; ram?: number; fill?: number; info?: string; bad?: boolean };
 export type Host = {
   id: string; type: 'docker' | 'proxmox' | 'storage' | 'network' | 'device'; kind?: string; conn?: number; dev?: string;
-  online: boolean | null; cpu?: number | null; ram?: number | null; disk?: number | null; info?: string; on?: string; own?: boolean; units?: Unit[]; can?: boolean; ups?: number; sec?: number; facts?: [string, string][];
+  online: boolean | null; cpu?: number | null; ram?: number | null; disk?: number | null; info?: string; on?: string; own?: boolean; units?: Unit[]; can?: boolean; ups?: number; sec?: number; facts?: [string, string][]; off?: string[]; range?: string; hidden?: number;
 };
 export type Metric = { cpu?: number; ram?: number; disk?: number; online?: boolean; info?: string; units?: Unit[]; disks?: Unit[] };
 export type Problem = { key: string; sev: 1 | 2 | 3; text: string; host?: string; src: string; since?: number; ack?: { at: number; until: number } };
@@ -13,6 +15,8 @@ export type Problem = { key: string; sev: 1 | 2 | 3; text: string; host?: string
 export type Result = {
   data?: Record<string, unknown>; hosts?: Host[]; metrics?: Record<string, Metric>;
   ups?: Record<string, { n: number; sec: number }>; problems?: Problem[];
+  /** bleibt auf dem Server */
+  keep?: any[];
 };
 export type Plugin = {
   type: string; name: string; group: 'host' | 'dienst' | 'ki'; example: string; hint: string;

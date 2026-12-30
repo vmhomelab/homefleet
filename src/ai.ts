@@ -11,7 +11,7 @@ export function brief(e: Engine, events: any[]): string {
     const d: any = v.data || {}, b: any = { name: v.name, art: v.type, verbunden: v.ok === true, fehler: v.error || undefined };
     if (v.type === 'patchhaven') b.updates = (d.hosts || []).filter((h: any) => h.ups || h.reboot).slice(0, 40).map((h: any) => ({ host: h.n, pending: h.ups, security: h.sec, restartRequired: h.reboot }));
     if (v.type === 'kuma') b.monitors = (d.monitors || []).slice(0, 80).map((m: any) => `${m.n}: ${m.st === 1 ? 'reachable' : m.st === 0 ? 'OFFLINE' : 'unclear'}${m.ms == null ? '' : ', ' + r(m.ms) + ' ms'}`);
-    if (v.type === 'pihole' || v.type === 'adguard') Object.assign(b, { queries: d.total, blocked: d.blocked, filterActive: d.on });
+    if (v.type === 'pihole' || v.type === 'adguard') Object.assign(b, { periodHours: d.hours, queries: d.total, blocked: d.blocked, filterActive: d.on });
     if (v.type === 'unifi') Object.assign(b, { clients: d.clients, wifi: d.wifi, devices: (d.devices || []).map((x: any) => `${x.n} (${x.role}): ${x.on ? 'online' : 'OFFLINE'}, ${x.clients} clients`) });
     if (v.type === 'printbuddy') b.printers = (d.printers || []).map((p: any) => ({ name: p.n, status: p.state, percent: r(p.pct), minutesLeft: p.left }));
     if (v.type === 'prtg') b.sensors = d.n; if (v.type === 'netdata') b.alerts = (d.alarms || []).map((a: any) => a.n);

@@ -76,7 +76,7 @@ export const beszel: Plugin = {
       const units = cts.items.filter((x: any) => x.system === s.id).map((x: any): Unit => ({ n: x.name, k: 'ct', st: /exited|dead|created/i.test(x.status || '') ? 'stop' : 'run', img: x.image, info: x.status, cpu: x.cpu }));
       const disks = [{ n: i.rdn || 'System', k: 'disk', st: 'run', fill: i.dp } as Unit, ...Object.entries(i.efs || {}).map(([n, v]) => ({ n, k: 'disk', st: 'run', fill: Number(v) }) as Unit)];
       metrics[s.name] = { online: known ? up : undefined, ...(up ? { cpu: i.cpu, ram: i.mp, disk: i.dp } : {}), units: units.length ? units : undefined, disks };
-      rows.push({ n: s.name, st: s.status, cpu: up ? i.cpu : null, ram: up ? i.mp : null, disk: up ? i.dp : null, up: i.u, temp: i.dt || null, load: i.la?.[0] ?? null });
+      rows.push({ id: s.id, n: s.name, st: s.status, cpu: up ? i.cpu : null, ram: up ? i.mp : null, disk: up ? i.dp : null, up: i.u, temp: i.dt || null, load: i.la?.[0] ?? null });
       if (s.status === 'down') problems.push({ key: `bz:${c.id}:${s.id}`, sev: 3, host: s.name, src: 'Beszel', text: `${s.name} is offline` });
     }
     return { metrics, problems, data: { systems: rows } };

@@ -189,6 +189,24 @@ docker compose up -d
 
 Then enter `http://<IP>:2375` and the key from `.env` in the admin area.
 
+## Choose what you see
+
+Open a service or host and choose **Customize view**. You can also get there from **Admin**, in the connection.
+
+- **Show:** turn single values and sections on or off, for example filament and queue in Printbuddy, or storage and updates of a host.
+- **Printers, monitors, containers and so on:** uncheck what you do not need. It disappears from the fleet, the totals and the wall display and no longer reports problems. New ones appear on their own.
+- **Period:** see the table. You can also switch it at the top of the service.
+
+| Source | Periods | Good to know |
+| --- | --- | --- |
+| AdGuard Home | 6 hours, 24 hours, 7 days, 30 days, or as set in AdGuard | Reaches back only as far as AdGuard keeps its statistics. Before version 0.107.72, AdGuard does not support periods: Homefleet then works out the totals itself, and top lists cover the whole time AdGuard keeps. |
+| Pi-hole | 6 hours, 24 hours, 7 days, 30 days | Everything except 24 hours comes from the long-term database and refreshes every 10 minutes (6 hours: every minute). |
+| Uptime Kuma | 24 hours, 30 days, 1 year | Applies to the uptime figure. |
+| Netdata | 1 minute to 6 hours | |
+| Hosts | 24 hours to 14 days | Homefleet records this itself, starting with its first run. |
+
+The selection applies to everyone who uses this Homefleet. A value you turn off is only hidden: Homefleet keeps measuring it and still warns, for example when storage runs low.
+
 ## Wall display
 
 A read-only tour of your fleet for a TV or a spare monitor: the camera visits every ship, rig and storage host with its live values, and a globe shows network and DNS filters. A new outage interrupts the tour. Problems you have acknowledged do not.
