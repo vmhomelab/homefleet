@@ -2,60 +2,62 @@
 
 # ⚓ Homefleet
 
-**Dein Homelab als Flotte auf hoher See.**
+**Your homelab as a fleet on the high seas.**
 
-Docker-Hosts sind Schiffe, Container stehen als Container an Deck, Proxmox-Knoten sind Bohrinseln.<br>
-Alle Werte kommen live aus deinen Diensten.
+Docker hosts are ships, containers sit on deck as containers, Proxmox nodes are oil rigs.<br>
+All values come live from your services.
 
-[![Version auf Docker Hub](https://img.shields.io/docker/v/vmhomelabde/homefleet?sort=semver&label=Docker%20Hub&color=2a8c99)](https://hub.docker.com/r/vmhomelabde/homefleet)
-![amd64 und arm64](https://img.shields.io/badge/Plattform-amd64%20%7C%20arm64-3d5a66)
+[![Version on Docker Hub](https://img.shields.io/docker/v/vmhomelabde/homefleet?sort=semver&label=Docker%20Hub&color=2a8c99)](https://hub.docker.com/r/vmhomelabde/homefleet)
+![amd64 and arm64](https://img.shields.io/badge/platform-amd64%20%7C%20arm64-3d5a66)
 
-[Schnellstart](#schnellstart) · [Dienste verbinden](#dienste-verbinden) · [Weitere Docker-Hosts](#weitere-docker-hosts) · [Sicherheit](#sicherheit) · [Hilfe](#hilfe)
+[Quick start](#quick-start) · [Connect services](#connect-services) · [More Docker hosts](#more-docker-hosts) · [Security](#security) · [Help](#help)
 
-![Die Flotte: Schiffe, Bohrinseln, Leuchtturm und Funkplattform auf dem Meer, darunter die Kacheln der Dienste](docs/flotte.jpg)
+![The fleet: ships, oil rigs, a lighthouse and a radio platform at sea, with service tiles below](docs/flotte.jpg)
 
 </div>
 
-## Was du siehst
+> The interface is currently in German. This guide gives the German labels with a translation.
 
-| Im Homelab | Auf dem Wasser |
+## What you see
+
+| In your homelab | On the water |
 |---|---|
-| Docker-Host | Containerschiff, jeder Container steht an Deck |
-| Proxmox-Knoten | Bohrinsel mit VMs und CTs |
-| Router | Leuchtturm |
-| Switch | Funkplattform |
-| NAS | Tankinsel, ein Tank je Datenträger |
-| Störung | orange markiert, mit Meldung und Quelle |
+| Docker host | Container ship with every container on deck |
+| Proxmox node | Oil rig with its VMs and CTs |
+| Router | Lighthouse |
+| Switch | Radio platform |
+| NAS | Tank island, one tank per disk |
+| Outage | Highlighted in orange, with message and source |
 
-Klicke dich hinein: von der Flotte auf ein Schiff und von dort in den einzelnen Container. Drinnen sieht es je nach Dienst anders aus.
+Click your way in: from the fleet to a ship, and from there into a single container. Each one looks different inside, depending on the service.
 
 | | |
 |---|---|
-| ![Ein Docker-Host als Schiff mit beschrifteten Containern](docs/schiff.jpg) **An Bord:** Auslastung, Updates und Hinweise des Hosts | ![Der geöffnete Jellyfin-Container mit kleinem Kinosaal](docs/container.jpg) **Im Container:** Werte, Protokoll, Starten und Stoppen |
-| ![Pi-hole als Boje unter einer Kuppel, daneben die DNS-Auswertung](docs/pihole.jpg) **Pi-hole:** Anfragen als Boote an der Schleuse | ![Uptime Kuma mit Radarschirm und Herzschlag je Dienst](docs/uptime-kuma.jpg) **Uptime Kuma:** Erreichbarkeit auf dem Radar |
+| ![A Docker host as a ship with labelled containers](docs/schiff.jpg) **On board:** load, updates and warnings for the host | ![The opened Jellyfin container with a small cinema](docs/container.jpg) **Inside a container:** metrics, log, start and stop |
+| ![Pi-hole as a buoy under a dome, next to its DNS statistics](docs/pihole.jpg) **Pi-hole:** queries as boats at the lock | ![Uptime Kuma with a radar screen and a heartbeat per service](docs/uptime-kuma.jpg) **Uptime Kuma:** availability on the radar |
 
-<sub>Die Bilder zeigen Beispieldaten.</sub>
+<sub>The screenshots show sample data.</sub>
 
-## Was es kann
+## Features
 
-- **Ein Blick für alles:** Hosts, Container, VMs, Netzwerk, DNS-Filter, Updates, Sicherungen und 3D-Drucker auf einer Seite.
-- **Einrichten im Browser:** Verbindungen legst du in der Verwaltung an und testest sie vor dem Speichern.
-- **Fragen stellen:** Mit Ollama oder Hermes beantwortet ein Assistent Fragen wie „Was ist gerade los?“.
-- **Erst lesen, dann schalten:** Starten, Stoppen und Pausieren gibt es nur, wenn du es je Verbindung erlaubst.
-- **Auch auf dem Handy:** Die Oberfläche passt sich an, auf Wunsch ganz ohne 3D.
-- **Genügsam auf dem Server:** Die 3D-Ansicht rechnet der Browser, der Server sammelt nur Werte.
+- **Everything at a glance:** hosts, containers, VMs, network, DNS filters, updates, backups and 3D printers on one page.
+- **Set up in the browser:** add connections in the admin area and test them before saving.
+- **Ask questions:** with Ollama or Hermes, an assistant answers questions like "What's going on right now?".
+- **Read first, act later:** starting, stopping and pausing only work if you allow them for each connection.
+- **Works on phones:** the interface adapts, and you can turn 3D off completely.
+- **Light on the server:** the browser renders the 3D view, the server only collects values.
 
-## Schnellstart
+## Quick start
 
-Du brauchst einen Rechner mit Docker und Docker Compose. Ein Raspberry Pi mit 64-Bit-System reicht.
+You need a machine with Docker and Docker Compose. A Raspberry Pi with a 64-bit system is enough.
 
-**1. Ordner anlegen**
+**1. Create a folder**
 
 ```bash
 mkdir -p ~/homefleet && cd ~/homefleet
 ```
 
-**2. Diese Datei dort als `compose.yaml` speichern**
+**2. Save this file there as `compose.yaml`**
 
 ```yaml
 name: homefleet
@@ -73,7 +75,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
-  # Gibt vom Docker-Socket nur frei, was Homefleet braucht.
+  # Exposes only the parts of the Docker socket that Homefleet needs.
   docker-tor:
     image: vmhomelabde/homefleet:latest
     command: ["node", "src/docker-gate.ts"]
@@ -81,7 +83,7 @@ services:
     restart: unless-stopped
     environment:
       PORT: "2375"
-      # ACTIONS: "1"   # nur, wenn Homefleet Container starten und stoppen darf
+      # ACTIONS: "1"   # only if Homefleet may start and stop containers
     volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
     networks: [docker-api]
     read_only: true
@@ -96,61 +98,63 @@ volumes:
   homefleet-data:
 ```
 
-**3. Starten**
+**3. Start it**
 
 ```bash
 docker compose up -d
 ```
 
-**4. Einrichtungscode anzeigen**
+**4. Show the setup code**
 
 ```bash
 docker compose logs homefleet
 ```
 
-**5.** Öffne `http://<IP des Rechners>:8080`, gib den Code ein und lege dein Passwort fest.
+The code is on the line starting with `Ersteinrichtung: Einrichtungscode`.
 
-**6.** Verbinde unter **Verwaltung → Neue Verbindung → Docker** den ersten Host mit der Adresse `http://docker-tor:2375`. Dein erstes Schiff läuft ein.
+**5.** Open `http://<machine IP>:8080`, enter the code and choose your password.
 
-Ist Port 8080 belegt, ändere die Zeile `ports` zum Beispiel auf `"8090:8080"`.
+**6.** Go to **Verwaltung → Neue Verbindung → Docker** (Admin → New connection → Docker) and connect the first host with the address `http://docker-tor:2375`. Your first ship sails in.
 
-### Aktualisieren
+If port 8080 is taken, change the `ports` line, for example to `"8090:8080"`.
+
+### Update
 
 ```bash
 docker compose pull && docker compose up -d
 ```
 
-Deine Daten bleiben erhalten.
+Your data is kept.
 
-## Dienste verbinden
+## Connect services
 
-Alles geht über **Verwaltung → Neue Verbindung**. „Verbindung testen“ prüft die Eingaben vor dem Speichern.
+Everything happens under **Verwaltung → Neue Verbindung** (Admin → New connection). **Verbindung testen** (Test connection) checks your input before you save.
 
-| Dienst | Adresse, Beispiel | Was du brauchst |
+| Service | Example address | What you need |
 |---|---|---|
-| Docker, dieser Rechner | `http://docker-tor:2375` | nichts, das Docker-Tor läuft schon mit |
-| Docker, weitere Rechner | `http://192.168.1.12:2375` | Docker-Tor dort starten, siehe unten |
-| Proxmox VE | `https://192.168.1.10:8006` | API-Token mit der Rolle PVEAuditor auf `/` |
-| Beszel | `http://192.168.1.20:8090` | Konto mit Rolle „readonly“, die Systeme dafür freigeben |
-| Patchhaven | `http://192.168.1.20:3000` | API-Schlüssel mit dem Recht `host: get` |
-| Uptime Kuma | `http://192.168.1.20:3001` | API-Schlüssel, oder Benutzername und Passwort |
-| UniFi | `https://192.168.1.1` | API-Schlüssel aus UniFi Network, meist „Zertifikat nicht prüfen“ |
-| AdGuard Home | `http://192.168.1.21` | Benutzername und Passwort |
-| Pi-hole ab Version 6 | `http://192.168.1.22` | App-Passwort |
-| Printbuddy | `http://192.168.1.20:8000` | API-Schlüssel, falls die Anmeldung aktiv ist |
-| PRTG | `https://192.168.1.30` | API-Schlüssel mit Leserecht |
-| Zabbix ab Version 6.4 | `http://192.168.1.25/zabbix` | API-Token |
-| Netdata | `http://192.168.1.11:19999` | nichts; „Gehört zu Host“ ordnet die Werte zu |
-| Ollama | `http://192.168.1.12:11434` | ein geladenes Modell |
+| Docker, this machine | `http://docker-tor:2375` | nothing, the Docker gate is already running |
+| Docker, other machines | `http://192.168.1.12:2375` | run the Docker gate there, see below |
+| Proxmox VE | `https://192.168.1.10:8006` | API token with the PVEAuditor role on `/` |
+| Beszel | `http://192.168.1.20:8090` | account with the "readonly" role and the systems shared with it |
+| Patchhaven | `http://192.168.1.20:3000` | API key with the `host: get` permission |
+| Uptime Kuma | `http://192.168.1.20:3001` | API key, or username and password |
+| UniFi | `https://192.168.1.1` | API key from UniFi Network, usually with **Zertifikat nicht prüfen** (Skip certificate check) |
+| AdGuard Home | `http://192.168.1.21` | username and password |
+| Pi-hole 6 or later | `http://192.168.1.22` | app password |
+| Printbuddy | `http://192.168.1.20:8000` | API key, if login is enabled |
+| PRTG | `https://192.168.1.30` | API key with read access |
+| Zabbix 6.4 or later | `http://192.168.1.25/zabbix` | API token |
+| Netdata | `http://192.168.1.11:19999` | nothing; **Gehört zu Host** (Belongs to host) assigns the values |
+| Ollama | `http://192.168.1.12:11434` | a downloaded model |
 | Hermes Agent | `http://192.168.1.12:8642` | `API_SERVER_KEY` |
 
-- Läuft ein Dienst auf demselben Rechner, trage dessen IP im Heimnetz ein, nicht `localhost`.
-- Ein Host muss überall gleich heißen, zum Beispiel `docker-01` als Name der Docker-Verbindung, in Beszel und in Patchhaven. Nur so landen alle Werte beim selben Schiff.
-- NAS und andere Geräte legst du unter **Verwaltung → Eigene Hosts** an.
+- If a service runs on the same machine, enter its LAN IP, not `localhost`.
+- A host needs the same name everywhere, for example `docker-01` as the name of the Docker connection, in Beszel and in Patchhaven. Only then do all values end up on the same ship.
+- Add a NAS and other devices under **Verwaltung → Eigene Hosts** (Admin → Own hosts).
 
-## Weitere Docker-Hosts
+## More Docker hosts
 
-Auf jedem weiteren Rechner läuft nur das kleine Docker-Tor. Lege dort einen Ordner an und erzeuge einen Schlüssel:
+Every additional machine only runs the small Docker gate. Create a folder there and generate a key:
 
 ```bash
 mkdir -p ~/homefleet-tor && cd ~/homefleet-tor
@@ -160,7 +164,7 @@ mkdir -p ~/homefleet-tor && cd ~/homefleet-tor
 echo "GATE_KEY=$(openssl rand -hex 24)" >> .env
 ```
 
-Speichere im selben Ordner diese `compose.yaml`:
+Save this `compose.yaml` in the same folder:
 
 ```yaml
 name: homefleet-tor
@@ -173,7 +177,7 @@ services:
     ports: ["2375:2375"]
     environment:
       PORT: "2375"
-      GATE_KEY: ${GATE_KEY:?Bitte GATE_KEY in der Datei .env setzen}
+      GATE_KEY: ${GATE_KEY:?Please set GATE_KEY in the .env file}
       # ACTIONS: "1"
     volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
     read_only: true
@@ -185,57 +189,57 @@ services:
 docker compose up -d
 ```
 
-Trage danach in der Verwaltung `http://<IP>:2375` und den Schlüssel aus `.env` ein.
+Then enter `http://<IP>:2375` and the key from `.env` in the admin area.
 
-## Aktionen erlauben
+## Allow actions
 
-Von Haus aus liest Homefleet nur. Schalten erlaubst du je Verbindung mit „Aktionen erlauben“. Zusätzlich gilt:
+By default, Homefleet only reads. Allow actions for each connection with **Aktionen erlauben** (Allow actions). In addition:
 
-- **Docker:** Beim `docker-tor` die Zeile `ACTIONS: "1"` einschalten und `docker compose up -d` ausführen.
-- **Proxmox:** Der Token braucht das Recht `VM.PowerMgmt`.
+- **Docker:** enable the line `ACTIONS: "1"` for `docker-tor` and run `docker compose up -d`.
+- **Proxmox:** the token needs the `VM.PowerMgmt` permission.
 
-Updates zeigt Homefleet nur an, eingespielt werden sie in Patchhaven.
+Homefleet only shows updates. You install them in Patchhaven.
 
-## Assistent
+## Assistant
 
-Mit **Ollama** bleibt alles im Haus. Das Modell bekommt bei jeder Frage den aktuellen Zustand: Hosts, Container, Störungen, Updates und Logbuch. Schlüssel, Adressen und Container-Protokolle bekommt es nicht, und es kann nichts schalten.
+With **Ollama**, everything stays at home. For each question the model receives the current state: hosts, containers, outages, updates and the event log. It does not receive keys, addresses or container logs, and it cannot trigger any actions.
 
-**Hermes** ist selbst ein Agent mit eigenen Werkzeugen, je nach Einstellung auch mit Terminal. Was er darf, begrenzt du in Hermes.
+**Hermes** is an agent with its own tools, including a terminal depending on its configuration. You limit what it may do in Hermes itself.
 
-## Sicherheit
+## Security
 
-- **Nicht offen ins Internet stellen.** Empfohlen ist ein VPN.
-- **Reverse-Proxy mit HTTPS:** Setze beim Dienst `homefleet` unter `environment` die Werte `HTTPS: "1"` und `TRUST_PROXY: "1"`. `TRUST_PROXY` nur, wenn Homefleet ausschließlich über den Proxy erreichbar ist.
-- **Docker-Tor:** Es lässt nur Containerliste, Auslastung, Protokolle und die Systeminfo durch. Container anlegen, Befehle ausführen oder Umgebungsvariablen lesen kann darüber niemand. Der Schlüssel wird unverschlüsselt übertragen, nutze das Tor also nur im eigenen Netz oder über ein VPN.
-- **Zugangsdaten:** Sie liegen verschlüsselt auf dem Server und werden nie an den Browser zurückgegeben.
+- **Do not expose Homefleet to the internet.** Use a VPN instead.
+- **Reverse proxy with HTTPS:** set `HTTPS: "1"` and `TRUST_PROXY: "1"` under `environment` of the `homefleet` service. Use `TRUST_PROXY` only if Homefleet can be reached exclusively through the proxy.
+- **Docker gate:** it only lets through the container list, resource usage, logs and system info. Nobody can use it to create containers, run commands or read environment variables. The key is sent unencrypted, so use the gate only inside your own network or over a VPN.
+- **Credentials:** they are stored encrypted on the server and never sent back to the browser.
 
-## Daten sichern
+## Back up your data
 
-Alle Daten liegen im Volume `homefleet-data`. Darin liegt auch `secret.key`, mit dem die Zugangsdaten verschlüsselt sind: Behandle die Sicherung wie ein Passwort.
+All data lives in the `homefleet-data` volume. It also contains `secret.key`, which encrypts the credentials, so treat the backup like a password.
 
 ```bash
 docker compose stop homefleet
 ```
 
 ```bash
-docker run --rm -v homefleet_homefleet-data:/data -v "$PWD":/ziel alpine tar czf /ziel/homefleet-sicherung.tgz -C /data .
+docker run --rm -v homefleet_homefleet-data:/data -v "$PWD":/backup alpine tar czf /backup/homefleet-backup.tgz -C /data .
 ```
 
 ```bash
 docker compose start homefleet
 ```
 
-## Hilfe
+## Help
 
 <details>
-<summary><b>Es ruckelt im Browser</b></summary>
+<summary><b>The browser stutters</b></summary>
 
-Meist ist die Hardwarebeschleunigung aus. Unter **Verwaltung → Anzeige** steht, welchen Grafikchip der Browser nutzt und ob er mitkommt. Dort wählst du auch die Grafikstufe, bis hin zu „Ohne 3D“. Steht dort SwiftShader, llvmpipe oder „Basic Render“, rechnet der Prozessor statt der Grafikkarte: Schalte dann im Browser die Hardwarebeschleunigung ein.
+Usually hardware acceleration is turned off. **Verwaltung → Anzeige** (Admin → Display) shows which graphics chip the browser uses and whether it keeps up. You can also choose the graphics level there, down to **Ohne 3D** (No 3D). If it says SwiftShader, llvmpipe or "Basic Render", the CPU is doing the work instead of the graphics card: turn on hardware acceleration in your browser settings.
 
 </details>
 
 <details>
-<summary><b>Passwort vergessen</b></summary>
+<summary><b>Forgot your password</b></summary>
 
 ```bash
 docker compose exec homefleet node src/main.ts reset-password
@@ -245,39 +249,39 @@ docker compose exec homefleet node src/main.ts reset-password
 docker compose restart homefleet
 ```
 
-Danach steht ein neuer Einrichtungscode im Protokoll. Die Verbindungen bleiben erhalten.
+The log then shows a new setup code. Your connections are kept.
 
 </details>
 
 <details>
-<summary><b>Grenzen dieser Version</b></summary>
+<summary><b>Limits of this version</b></summary>
 
-- Die 3D-Szene zeigt die ersten 20 Hosts mit je 60 Containern. Alle weiteren stehen unter „Dienste“.
-- Ein Konto für alle, keine Benutzerrollen.
-- Keine Benachrichtigungen per Mail oder Push.
-- Verlauf der Hosts: 14 Tage, ein Wert je Minute.
+- The 3D scene shows the first 20 hosts with 60 containers each. All others are listed under **Dienste** (Services).
+- One account for everyone, no user roles.
+- No notifications by email or push.
+- Host history: 14 days, one value per minute.
 
 </details>
 
-## Entwickeln
+## Development
 
-Der Server ist TypeScript, das Node ab 22.18 direkt ausführt, ohne Laufzeit-Abhängigkeiten. Die Oberfläche in `web/` ist JavaScript mit three.js.
+The server is TypeScript, run directly by Node 22.18 or later, with no runtime dependencies. The interface in `web/` is JavaScript with three.js.
 
 ```bash
 npm install && npm run check && npm test
 ```
 
-Ein neuer Dienst ist ein Objekt vom Typ `Plugin` (`src/types.ts`) mit `poll`, eingetragen in `src/plugins/index.ts`. Das Formular in der Verwaltung entsteht daraus von selbst. Für eine eigene Kachel und Station kommt je ein Eintrag in `web/app.js` (`SV`) und `web/stations.js` dazu.
+A new service is an object of type `Plugin` (`src/types.ts`) with a `poll` function, registered in `src/plugins/index.ts`. The admin form is generated from it. For its own tile and station, add one entry each in `web/app.js` (`SV`) and `web/stations.js`.
 
-Aus dem Quellcode bauen und starten:
+Build and run from source:
 
 ```bash
 docker compose up -d --build
 ```
 
 <details>
-<summary><b>Neue Version veröffentlichen</b></summary>
+<summary><b>Publish a new version</b></summary>
 
-Version in `package.json` erhöhen, committen und dann einen passenden Tag hochladen, zum Beispiel `v1.1.0`. Der Workflow `.github/workflows/docker.yml` testet, baut und lädt das Image zu Docker Hub hoch. Von Hand startest du ihn unter **Actions → Docker-Image → Run workflow**.
+Raise the version in `package.json`, commit, then push a matching tag such as `v1.1.0`. The workflow `.github/workflows/docker.yml` tests, builds and uploads the image to Docker Hub. To start it by hand, use **Actions → Docker-Image → Run workflow**.
 
 </details>
