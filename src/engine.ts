@@ -36,9 +36,11 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
   const fresh = (): Live => ({ mem: {}, res: {}, ok: null, error: '', at: 0, ms: 0, fails: 0 });
 
   function poll(id: number): Promise<void> { const l = live.get(id); if (!l) return Promise.resolve(); return l.busy || (l.busy = ask(id, l).finally(() => { l.busy = undefined; })); }
+  // Nach dem Beenden ist die Datenbank geschlossen: Was dann noch zurückkommt, wird verworfen.
   async function ask(id: number, l: Live) {
+    if (stopped) return;
     const c = store.conn(id); if (!c || !c.enabled) return; clearTimeout(l.timer); c.range = viewOf('c' + id).range; const t = Date.now();
-    try { l.res = await PLUGINS[c.type].poll(c, l.mem); l.ok = true; l.error = ''; l.fails = 0; l.at = Date.now(); const h = viewOf('c' + id).hide; for (const d of l.res.done || []) if (!h.includes(d.id)) { store.event(0, `${d.n}: print ${d.ok ? 'finished' : 'failed'}${d.job ? ' (' + d.job + ')' : ''}`); if (!maint.has(low(d.n)) && !maint.has('c:' + id)) notify.print(d.n, d.job, d.ok); } } catch (e) { l.fails++; l.error = explain(e); if (l.fails > 1 || !l.at) l.ok = false; }
+    try { l.res = await PLUGINS[c.type].poll(c, l.mem); if (stopped) return; l.ok = true; l.error = ''; l.fails = 0; l.at = Date.now(); const h = viewOf('c' + id).hide; for (const d of l.res.done || []) if (!h.includes(d.id)) { store.event(0, `${d.n}: print ${d.ok ? 'finished' : 'failed'}${d.job ? ' (' + d.job + ')' : ''}`); if (!maint.has(low(d.n)) && !maint.has('c:' + id)) notify.print(d.n, d.job, d.ok); } } catch (e) { l.fails++; l.error = explain(e); if (l.fails > 1 || !l.at) l.ok = false; }
     l.ms = Date.now() - t; if (l.gone || stopped) return;
     // Nach Fehlern langsamer fragen, damit ein falscher Zugang keine Sperre auslöst.
     l.timer = setTimeout(() => poll(id), Math.min(600, c.every * (l.fails > 2 ? Math.min(8, l.fails) : 1)) * 1000); l.timer.unref(); track();
@@ -52,7 +54,7 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
 
   // Selbst angelegte Hosts: Ein offener Port zählt als erreichbar.
   const probe = (target: string) => new Promise<boolean>((ok) => { const m = /^\[?([^\]]+?)\]?:(\d{1,5})$/.exec(target); if (!m) return ok(false); const s = net.connect({ host: m[1], port: Number(m[2]), timeout: 4000 }), end = (v: boolean) => { s.destroy(); ok(v); }; s.on('connect', () => end(true)); s.on('timeout', () => end(false)); s.on('error', () => end(false)); });
-  async function probes() { const l = store.hosts().filter((h) => h.check); await Promise.all(l.map(async (h) => { const ok = await probe(h.check), p = checks.get(h.id) || { ok: true, at: 0, fails: 0 }; p.fails = ok ? 0 : p.fails + 1; p.ok = ok || (p.fails < 2 && p.at > 0 && p.ok); p.at = Date.now(); checks.set(h.id, p); })); for (const k of checks.keys()) if (!l.some((h) => h.id === k)) checks.delete(k); }
+  async function probes() { if (stopped) return; const l = store.hosts().filter((h) => h.check); await Promise.all(l.map(async (h) => { const ok = await probe(h.check), p = checks.get(h.id) || { ok: true, at: 0, fails: 0 }; p.fails = ok ? 0 : p.fails + 1; p.ok = ok || (p.fails < 2 && p.at > 0 && p.ok); p.at = Date.now(); checks.set(h.id, p); })); for (const k of checks.keys()) if (!l.some((h) => h.id === k)) checks.delete(k); }
 
   function assemble() {
     const conns = store.conns().filter((c) => c.enabled), hosts: Host[] = [], problems: Problem[] = [], muted = new Set<string>(), metric = new Map<string, Metric>(), ups = new Map<string, { n: number; sec: number }>();
@@ -93,7 +95,7 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
   let snapAt = 0, snapK = ''; function archive(k = snapK) { if (first || (k === snapK && Date.now() - snapAt < 295_000) || Date.now() - snapAt < (wait.minute ?? 60_000) / 2) return; snapK = k; snapAt = Date.now(); store.snap(snapAt, freeze(state())); }
   let before = new Map<string, string>(), dirty = '';
   /** Merkt sich, seit wann etwas gestört ist, und schreibt das Logbuch. */
-  function track() {
+  function track() { if (stopped) return;
     for (const [k, u] of maint) if (u && u <= Date.now()) endMaint(k, 'Maintenance is over: ');
     const { problems, conns, muted } = assemble(), now = new Map(problems.map((p) => [p.key, p.text])); if (conns.some((c) => live.get(c.id)?.ok == null) && Date.now() - started < 60_000) return;
     for (const p of problems) if (!since.has(p.key)) { since.set(p.key, p.since!); if (!first && p.sev > 1) store.event(p.sev, p.text); }
