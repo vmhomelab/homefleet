@@ -1,0 +1,90 @@
+import http from 'node:http';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { dirname, extname, join, normalize } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { ask } from './ai.ts';
+import { createEngine } from './engine.ts';
+import { PLUGINS } from './plugins/index.ts';
+import { openStore } from './store.ts';
+import type { Conn } from './types.ts';
+
+const WEB = join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
+const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8' };
+class Bad extends Error { code: number; constructor(code: number, t: string) { super(t); this.code = code; } }
+const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+export function createApp(dir: string, o: { appKey?: string; https?: boolean; proxy?: boolean; log?: (t: string) => void } = {}) {
+  const store = openStore(dir, o.appKey), engine = createEngine(store), log = o.log || console.log;
+  let setup = store.hasPassword() ? '' : randomBytes(5).toString('hex'); if (setup) log(`\n  Ersteinrichtung: Einrichtungscode  ${setup}\n`);
+  const tries = new Map<string, { n: number; t: number }>();
+  const ip = (q: http.IncomingMessage) => (o.proxy ? String(q.headers['x-forwarded-for'] || '').split(',').pop()!.trim() : '') || q.socket.remoteAddress || '';
+  function guard(k: string) { const t = tries.get(k); if (t && Date.now() - t.t > 15 * 60_000) tries.delete(k); else if (t && t.n >= 8) throw new Bad(429, 'Zu viele Versuche. Bitte in 15 Minuten noch einmal.'); }
+  const miss = (k: string) => { const t = tries.get(k) || { n: 0, t: Date.now() }; t.n++; tries.set(k, t); if (tries.size > 5000) tries.clear(); };
+  const token = (q: http.IncomingMessage) => /(?:^|;\s*)ls=([\w-]+)/.exec(q.headers.cookie || '')?.[1] || '';
+  const cookie = (t: string, age: number) => `ls=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${o.https ? '; Secure' : ''}`;
+  async function body(q: http.IncomingMessage) { let n = 0; const p: Buffer[] = []; for await (const c of q) { n += c.length; if (n > 200_000) throw new Bad(413, 'Zu groß.'); p.push(c); } try { const j = JSON.parse(Buffer.concat(p).toString() || '{}'); if (j && typeof j === 'object') return j; } catch { /* unten */ } throw new Bad(400, 'Ungültige Anfrage.'); }
+
+  function readConn(b: any): Conn {
+    const old = b.id ? store.conn(Number(b.id)) : null; if (b.id && !old) throw new Bad(404, 'Diese Verbindung gibt es nicht.'); const p = PLUGINS[old?.type || str(b.type, 20)]; if (!p) throw new Bad(400, 'Unbekannter Dienst.');
+    const url = str(b.url, 300).replace(/\/+$/, ''), name = str(b.name, 32); if (!name) throw new Bad(400, 'Bitte einen Namen eintragen.');
+    if (p.type === 'docker' && url.startsWith('unix:///')) { if (url.includes('..')) throw new Bad(400, 'Ungültiger Pfad.'); } else { let u: URL; try { u = new URL(url); } catch { throw new Bad(400, 'Bitte eine vollständige Adresse eintragen, z. B. ' + p.example); } if (!['http:', 'https:', ...(p.type === 'docker' ? ['tcp:'] : [])].includes(u.protocol) || u.username || u.password || u.search || u.hash) throw new Bad(400, 'Die Adresse darf nur aus http:// oder https://, Name, Port und Pfad bestehen.'); }
+    if (store.conns().some((c) => c.id !== old?.id && c.name.toLowerCase() === name.toLowerCase())) throw new Bad(400, 'Den Namen gibt es schon.');
+    const same = old && URL.parse(old.url)?.origin === URL.parse(url)?.origin && (old.url.startsWith('unix:') ? old.url === url : true); let secret = typeof b.secret === 'string' ? b.secret.trim().slice(0, 2000) : '';
+    if (!secret && old?.secret && !b.clear) { if (!same || (old.insecure !== !!b.insecure && b.insecure)) throw new Bad(400, 'Adresse oder Zertifikatsprüfung ist geändert. Bitte den Schlüssel zur Sicherheit neu eintragen.'); secret = old.secret; }
+    if (/[\r\n]/.test(secret)) throw new Bad(400, 'Der Schlüssel darf keinen Zeilenumbruch enthalten.'); if (p.secret && !p.secretOptional && !secret) throw new Bad(400, `Es fehlt: ${p.secret}.`);
+    return { id: old?.id || 0, type: p.type, name, url, user: p.user ? str(b.user, 200) : '', secret, insecure: !!b.insecure, actions: !!b.actions && !!p.acts, enabled: b.enabled !== false, every: Math.min(3600, Math.max(p.type === 'kuma' ? 30 : 10, Number(b.every) || 30)), opt: Object.fromEntries((p.opts || []).map((k) => [k.key, str(b.opt?.[k.key], 120)])) };
+  }
+  const readHost = (b: any) => { const id = str(b.id, 32), type = str(b.type, 12), check = str(b.check, 260); if (!id) throw new Bad(400, 'Bitte einen Namen eintragen.'); if (!['docker', 'proxmox', 'storage', 'network', 'device'].includes(type)) throw new Bad(400, 'Unbekannte Art.'); if (check && !/^\[?[\w.:-]+\]?:\d{1,5}$/.test(check)) throw new Bad(400, 'Bitte Name oder IP mit Port eintragen, z. B. 192.168.1.40:22'); return { id, type, kind: ['router', 'switch', 'pi', 'printer', 'mini'].includes(b.kind) ? b.kind : '', check, on: str(b.on, 32) }; };
+  const pubConn = (c: Conn) => ({ id: c.id, type: c.type, name: c.name, url: c.url, user: c.user, hasSecret: !!c.secret, insecure: c.insecure, actions: c.actions, enabled: c.enabled, every: c.every, opt: c.opt });
+
+  const api: Record<string, (q: http.IncomingMessage, b: any, u: URL, s: http.ServerResponse) => any> = {
+    'GET /api/state': () => engine.state(),
+    'GET /api/history': (_q, _b, u) => { const h = Math.min(336, Math.max(1, Number(u.searchParams.get('h')) || 24)); return store.history(str(u.searchParams.get('host'), 64), Date.now() - h * 36e5, Math.max(60_000, Math.round((h * 36e5) / 180 / 60_000) * 60_000)); },
+    'GET /api/events': () => store.events(),
+    'GET /api/admin': () => ({ conns: store.conns().map(pubConn), status: engine.status(), own: store.hosts(), plugins: Object.values(PLUGINS).map(({ poll: _p, act: _a, detail: _d, ...x }) => x) }),
+    'POST /api/conn': (_q, b) => { const c = readConn(b), id = store.saveConn(c); engine.restart(id); return { id }; },
+    'POST /api/conn/test': (_q, b) => engine.test(readConn(b)),
+    'POST /api/conn/delete': (_q, b) => { store.dropConn(Number(b.id)); engine.sync(); return {}; },
+    'POST /api/host': (_q, b) => { const h = readHost(b), was = str(b.was, 32); if (store.hosts().some((x) => x.id.toLowerCase() === h.id.toLowerCase() && x.id !== was)) throw new Bad(400, 'Den Namen gibt es schon.'); store.saveHost(h, was); engine.scan(); return {}; },
+    'POST /api/host/delete': (_q, b) => { store.dropHost(str(b.id, 32)); return {}; },
+    'POST /api/scan': async () => { await engine.scan(); return {}; },
+    'POST /api/act': async (_q, b) => { try { await engine.act(Number(b.conn), str(b.name, 20), str(b.target, 120)); } catch (e: any) { throw new Bad(400, e.message); } return {}; },
+    'POST /api/detail': async (_q, b) => { try { return { data: await engine.detail(Number(b.conn), str(b.what, 20), str(b.target, 120)) }; } catch (e: any) { throw new Bad(400, e.message); } },
+    'POST /api/password': (q, b, _u, s) => { guard('pw' + ip(q)); if (!store.checkPassword(String(b.old || ''))) { miss('pw' + ip(q)); throw new Bad(403, 'Das bisherige Passwort stimmt nicht.'); } if (String(b.new || '').length < 10) throw new Bad(400, 'Bitte mindestens 10 Zeichen.'); store.setPassword(String(b.new)); s.setHeader('set-cookie', cookie(store.newSession(), 30 * 86400)); return {}; },
+    'POST /api/logout': (q, _b, _u, s) => { store.endSession(token(q)); s.setHeader('set-cookie', cookie('', 0)); return {}; },
+    'POST /api/ask': async (q, b, _u, s) => {
+      const c = store.conns().filter((x) => x.enabled && PLUGINS[x.type].group === 'ki').find((x) => !b.conn || x.id === Number(b.conn)); if (!c) throw new Bad(400, 'Es ist noch kein Sprachmodell verbunden. Das geht unter Verwaltung, Verbindungen.');
+      const chat = (Array.isArray(b.chat) ? b.chat : []).slice(-12).map((m: any) => ({ role: m?.role === 'assistant' ? 'assistant' : 'user', content: String(m?.content || '').slice(0, 4000) })); if (!chat.length) throw new Bad(400, 'Bitte eine Frage eingeben.');
+      const stop = new AbortController(); s.on('close', () => stop.abort()); const models = (engine.state().svc.find((v) => v.id === c.id)?.data as any)?.models || [];
+      s.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'x-accel-buffering': 'no' }); s.flushHeaders(); let any = false;
+      try { for await (const t of ask(c, models, engine, store.events(25), chat, stop.signal)) { any = true; s.write(t); } if (!any) s.write('Das Modell hat nichts geantwortet.'); } catch (e: any) { if (!s.destroyed) s.write((any ? '\n\n' : '') + (e.code ? 'Das Sprachmodell ist nicht erreichbar.' : e.message)); } s.end();
+    }
+  };
+  const server = http.createServer(async (q, s) => {
+    const u = new URL(q.url || '/', 'http://x'), send = (code: number, v: unknown) => { if (!s.headersSent) { s.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); s.end(JSON.stringify(v)); } };
+    for (const [k, v] of Object.entries({ 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY' })) s.setHeader(k, v);
+    try {
+      if (u.pathname === '/health') return send(200, { ok: true });
+      if (u.pathname.startsWith('/api/')) {
+        const post = q.method === 'POST', b = post ? (() => { if (q.headers['x-homefleet'] !== '1') throw new Bad(403, 'Anfrage abgelehnt.'); return body(q); })() : {}, d: any = await b, key = q.method + ' ' + u.pathname, who = ip(q);
+        if (key === 'GET /api/me') return send(200, { setup: !!setup, in: store.session(token(q)) });
+        if (key === 'POST /api/setup') { if (!setup) throw new Bad(409, 'Die Einrichtung ist schon abgeschlossen.'); guard('s' + who); const a = Buffer.from(String(d.code || '').trim().toLowerCase().padEnd(10).slice(0, 10)), w = Buffer.from(setup); if (a.length !== w.length || !timingSafeEqual(a, w)) { miss('s' + who); throw new Bad(403, 'Der Einrichtungscode stimmt nicht. Er steht im Protokoll des Containers.'); } if (String(d.password || '').length < 10) throw new Bad(400, 'Bitte mindestens 10 Zeichen.'); store.setPassword(String(d.password)); setup = ''; s.setHeader('set-cookie', cookie(store.newSession(), 30 * 86400)); return send(200, {}); }
+        if (key === 'POST /api/login') { guard(who); if (!store.checkPassword(String(d.password || ''))) { miss(who); throw new Bad(403, 'Das Passwort stimmt nicht.'); } tries.delete(who); s.setHeader('set-cookie', cookie(store.newSession(), 30 * 86400)); return send(200, {}); }
+        if (!store.session(token(q))) throw new Bad(401, 'Bitte anmelden.');
+        const f = api[key]; if (!f) throw new Bad(404, 'Unbekannt.'); const r = await f(q, d, u, s); return send(200, r);
+      }
+      if (q.method !== 'GET' && q.method !== 'HEAD') throw new Bad(405, 'Nicht erlaubt.');
+      const p = normalize(decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname)); if (p.includes('..') || p.includes('\0')) throw new Bad(404, 'Unbekannt.');
+      const f = await readFile(join(WEB, p)).catch(() => { throw new Bad(404, 'Unbekannt.'); }); s.writeHead(200, { 'content-type': MIME[extname(p)] || 'application/octet-stream', 'cache-control': extname(p) === '.woff2' ? 'max-age=604800' : 'no-cache' }); s.end(q.method === 'HEAD' ? undefined : f);
+    } catch (e: any) { if (!(e instanceof Bad)) console.error(e); send(e instanceof Bad ? e.code : 500, { error: e instanceof Bad ? e.message : 'Interner Fehler. Details stehen im Protokoll des Containers.' }); }
+  });
+  return { server, store, engine, setupCode: () => setup, close() { engine.stop(); server.close(); server.closeAllConnections(); store.close(); } };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const env = process.env, dir = env.DATA_DIR || './data';
+  if (process.argv[2] === 'reset-password') { const s = openStore(dir, env.APP_KEY); s.clearPassword(); s.close(); console.log('Das Passwort ist gelöscht. Starte den Container neu, dann steht ein neuer Einrichtungscode im Protokoll.'); process.exit(0); }
+  const app = createApp(dir, { appKey: env.APP_KEY, https: env.HTTPS === '1', proxy: env.TRUST_PROXY === '1' }), port = Number(env.PORT) || 8080;
+  app.server.listen(port, () => console.log(`Homefleet läuft auf Port ${port}`)); for (const x of ['SIGTERM', 'SIGINT']) process.on(x, () => { app.close(); process.exit(0); });
+}

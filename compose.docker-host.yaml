@@ -1,0 +1,19 @@
+# Für jeden weiteren Docker-Host: nur das Docker-Tor, mit Schlüssel.
+# Vorher eine Datei .env mit der Zeile GATE_KEY=<langer Zufallstext> anlegen.
+name: homefleet-tor
+services:
+  docker-tor:
+    build: .
+    image: homefleet:1.0.0
+    command: ["node", "src/docker-gate.ts"]
+    user: "0"
+    restart: unless-stopped
+    ports: ["2375:2375"]
+    environment:
+      PORT: "2375"
+      GATE_KEY: ${GATE_KEY:?Bitte GATE_KEY in der Datei .env setzen}
+      # ACTIONS: "1"
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

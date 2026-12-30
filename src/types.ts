@@ -1,0 +1,25 @@
+export type Conn = {
+  id: number; type: string; name: string; url: string; user: string; secret: string;
+  insecure: boolean; actions: boolean; enabled: boolean; every: number; opt: Record<string, string>;
+};
+export type Unit = { n: string; k: 'ct' | 'vm' | 'lxc' | 'disk'; st: 'run' | 'stop' | 'restart'; id?: string; img?: string; port?: string; cpu?: number; ram?: number; fill?: number; info?: string; bad?: boolean };
+export type Host = {
+  id: string; type: 'docker' | 'proxmox' | 'storage' | 'network' | 'device'; kind?: string; conn?: number; dev?: string;
+  online: boolean | null; cpu?: number | null; ram?: number | null; disk?: number | null; info?: string; on?: string; own?: boolean; units?: Unit[]; can?: boolean; ups?: number; sec?: number; facts?: [string, string][];
+};
+export type Metric = { cpu?: number; ram?: number; disk?: number; online?: boolean; info?: string; units?: Unit[]; disks?: Unit[] };
+export type Problem = { key: string; sev: 1 | 2 | 3; text: string; host?: string; src: string; since?: number };
+/** Was ein Plugin nach jeder Abfrage liefert. */
+export type Result = {
+  data?: Record<string, unknown>; hosts?: Host[]; metrics?: Record<string, Metric>;
+  ups?: Record<string, { n: number; sec: number }>; problems?: Problem[];
+};
+export type Plugin = {
+  type: string; name: string; group: 'host' | 'dienst' | 'ki'; example: string; hint: string;
+  user?: string; secret?: string; secretOptional?: boolean; opts?: { key: string; label: string; placeholder?: string }[];
+  /** Beschreibt, was „Aktionen erlauben“ hier freischaltet. Fehlt es, kann das Plugin nur lesen. */
+  acts?: string;
+  poll(c: Conn, mem: Record<string, any>): Promise<Result>;
+  act?(c: Conn, mem: Record<string, any>, name: string, target: string): Promise<void>;
+  detail?(c: Conn, mem: Record<string, any>, what: string, target: string): Promise<unknown>;
+};
