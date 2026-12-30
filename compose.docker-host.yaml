@@ -4,7 +4,7 @@ name: homefleet-tor
 services:
   docker-tor:
     build: .
-    image: ${HOMEFLEET_IMAGE:-homefleet:1.5.0}
+    image: ${HOMEFLEET_IMAGE:-homefleet:1.5.1}
     command: ["node", "src/docker-gate.ts"]
     user: "0"
     restart: unless-stopped
