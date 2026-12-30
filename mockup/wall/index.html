@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Homefleet wall display</title>
+<meta name="claude:search" content="Mockup of a read-only wall display for Homefleet. A camera tours the homelab: ships sail across a dark sea with their stats, oil rigs show VMs, and a dotted globe shows network and DNS filter figures. Sample data.">
+<link rel="stylesheet" href="wall.css">
+</head>
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+<div id="mist"></div>
+<header>
+  <div class="logo"><svg aria-hidden="true" viewBox="0 0 48 22"><path d="M2 5l18 5 4 5 4-5 18-5-11 11-7 1-4 4-4-4-7-1z"/></svg>Homefleet</div>
+  <div id="status" role="status"></div>
+  <div class="clock"><b id="time"></b><span id="date"></span></div>
+</header>
+<main id="view" aria-live="off"></main>
+<nav id="route" aria-label="Tour"></nav>
+<div id="ctl">
+  <span>Mockup controls</span>
+  <button id="prev" aria-label="Previous stop">←</button><button id="hold">Pause</button><button id="next" aria-label="Next stop">→</button>
+  <button id="fail">Take NAS offline</button><button id="full">Full screen</button>
+</div>
+<script src="daten.js"></script>
+<script src="server.js"></script>
+<script type="module" src="wall.js"></script>
+</body>
+</html>
