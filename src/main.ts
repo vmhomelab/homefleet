@@ -1,8 +1,10 @@
 import http from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { brotliCompress, constants, gzip } from 'node:zlib';
 import { ask } from './ai.ts';
 import { createEngine } from './engine.ts';
 import { PLUGINS } from './plugins/index.ts';
@@ -11,6 +13,17 @@ import type { Conn } from './types.ts';
 
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8' };
+// Dateien der Oberfläche einmal gepackt im Speicher halten; der ETag erspart dem Browser das erneute Laden.
+type Packed = { raw: Buffer; br?: Buffer; gzip?: Buffer; tag: string };
+const files = new Map<string, { at: number; f: Promise<Packed> }>();
+async function packed(path: string): Promise<Packed> {
+  const i = await stat(path); if (!i.isFile()) throw new Error('keine Datei'); const have = files.get(path); if (have?.at === i.mtimeMs) return have.f;
+  const f = (async () => {
+    const raw = await readFile(path), tag = createHash('sha256').update(raw).digest('base64url').slice(0, 22); if (!/\.(js|css|html|svg)$/.test(path)) return { raw, tag };
+    const [br, gz] = await Promise.all([promisify(brotliCompress)(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 9, [constants.BROTLI_PARAM_SIZE_HINT]: raw.length } }), promisify(gzip)(raw)]); return { raw, br, gzip: gz, tag };
+  })();
+  files.set(path, { at: i.mtimeMs, f }); f.catch(() => files.delete(path)); return f;
+}
 class Bad extends Error { code: number; constructor(code: number, t: string) { super(t); this.code = code; } }
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
@@ -76,7 +89,10 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
       }
       if (q.method !== 'GET' && q.method !== 'HEAD') throw new Bad(405, 'Nicht erlaubt.');
       const p = normalize(decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname)); if (p.includes('..') || p.includes('\0')) throw new Bad(404, 'Unbekannt.');
-      const f = await readFile(join(WEB, p)).catch(() => { throw new Bad(404, 'Unbekannt.'); }); s.writeHead(200, { 'content-type': MIME[extname(p)] || 'application/octet-stream', 'cache-control': extname(p) === '.woff2' ? 'max-age=604800' : 'no-cache' }); s.end(q.method === 'HEAD' ? undefined : f);
+      const f = await packed(join(WEB, p)).catch(() => { throw new Bad(404, 'Unbekannt.'); }), ok = String(q.headers['accept-encoding'] || ''), enc = f.br && /\bbr\b/.test(ok) ? 'br' : f.gzip && /\bgzip\b/.test(ok) ? 'gzip' : '', tag = `"${f.tag}${enc && '-' + enc}"`, data = enc === 'br' ? f.br! : enc === 'gzip' ? f.gzip! : f.raw;
+      const head: Record<string, string | number> = { 'cache-control': extname(p) === '.woff2' ? 'max-age=604800' : 'no-cache', etag: tag, vary: 'accept-encoding' };
+      if (String(q.headers['if-none-match'] || '').split(/\s*,\s*/).some((t) => t.replace(/^W\//, '') === tag)) { s.writeHead(304, head); s.end(); return; }
+      if (enc) head['content-encoding'] = enc; s.writeHead(200, { ...head, 'content-type': MIME[extname(p)] || 'application/octet-stream', 'content-length': data.length }); s.end(q.method === 'HEAD' ? undefined : data);
     } catch (e: any) { if (!(e instanceof Bad)) console.error(e); send(e instanceof Bad ? e.code : 500, { error: e instanceof Bad ? e.message : 'Interner Fehler. Details stehen im Protokoll des Containers.' }); }
   });
   return { server, store, engine, setupCode: () => setup, close() { engine.stop(); server.close(); server.closeAllConnections(); store.close(); } };

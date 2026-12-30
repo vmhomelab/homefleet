@@ -63,6 +63,16 @@ test('Assistent bekommt Zustand, aber keine Schlüssel und Adressen', async () =
 test('Dienst fällt aus: alte Werte bleiben, Meldung erscheint', async () => {
   mock.m.fail = 'adguard'; await api('/api/scan', {}); await api('/api/scan', {}); const s = (await api('/api/state')).j, a = s.svc.find((v: any) => v.type === 'adguard'); assert.equal(a.ok, false); assert.match(a.error, /HTTP 500/); assert.equal(a.data.total, 38412); assert.ok(s.problems.some((p: any) => p.key === 'conn:' + a.id)); mock.m.fail = '';
 });
+test('Oberfläche kommt gepackt und wird nicht doppelt geladen', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'hf-')), a = createApp(d, { log() {} }); await new Promise<void>((r) => { a.server.listen(0, '127.0.0.1', () => r()); });
+  const url = `http://127.0.0.1:${(a.server.address() as any).port}/three.js`;
+  try {
+    const br = await fetch(url, { headers: { 'accept-encoding': 'br' } }), tag = br.headers.get('etag')!; assert.equal(br.headers.get('content-encoding'), 'br'); assert.ok(Number(br.headers.get('content-length')) < 250_000); const text = await br.text();
+    const raw = await fetch(url, { headers: { 'accept-encoding': 'identity' } }); assert.equal(raw.headers.get('content-encoding'), null); assert.equal(await raw.text(), text);
+    const again = await fetch(url, { headers: { 'accept-encoding': 'br', 'if-none-match': tag } }); assert.equal(again.status, 304); assert.equal(await again.text(), '');
+    assert.equal((await fetch(url.replace('three.js', 'fonts'))).status, 404);
+  } finally { a.close(); rmSync(d, { recursive: true }); }
+});
 test('Kleinteile', () => { assert.equal(prom('a{b="c\\"d"} 1.5\n#x\nz 2')[0].l.b, 'c"d'); assert.match(explain(new HttpError(302, '')), /leitet weiter/); assert.match(explain({ code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }), /Zertifikat/); });
 test('Docker-Tor lässt nur das Nötige durch', () => {
   const i = 'a'.repeat(64), ok = (m: string, u: string, a = true) => allowed(m, u, a);
