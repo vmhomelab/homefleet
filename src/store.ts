@@ -5,6 +5,9 @@ import { join } from 'node:path';
 import type { Conn } from './types.ts';
 
 export type OwnHost = { id: string; type: string; kind: string; check: string; on: string };
+export type User = { name: string; role: 'admin' | 'read' };
+/** Name des ersten Kontos aus der Einrichtung */
+export const MAIN = 'admin';
 export type Store = ReturnType<typeof openStore>;
 
 export function openStore(dir: string, envKey?: string) {
@@ -20,25 +23,42 @@ export function openStore(dir: string, envKey?: string) {
     CREATE TABLE IF NOT EXISTS conn(id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, name TEXT NOT NULL, url TEXT NOT NULL, user TEXT NOT NULL, secret TEXT NOT NULL, insecure INTEGER NOT NULL, actions INTEGER NOT NULL, enabled INTEGER NOT NULL, every INTEGER NOT NULL, opt TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS host(id TEXT PRIMARY KEY, type TEXT NOT NULL, kind TEXT NOT NULL, chk TEXT NOT NULL, on_ TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS sample(ts INTEGER NOT NULL, host TEXT NOT NULL, cpu REAL, ram REAL, disk REAL, PRIMARY KEY(host, ts)) WITHOUT ROWID;
-    CREATE TABLE IF NOT EXISTS event(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, sev INTEGER NOT NULL, text TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS event(id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, sev INTEGER NOT NULL, text TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS snap(ts INTEGER PRIMARY KEY, v BLOB NOT NULL);
+    CREATE TABLE IF NOT EXISTS user(name TEXT PRIMARY KEY COLLATE NOCASE, pw TEXT NOT NULL, role TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS login(h TEXT PRIMARY KEY, exp INTEGER NOT NULL, usr TEXT NOT NULL COLLATE NOCASE);`);
   const enc = (t: string) => { if (!t) return ''; const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key, iv), b = Buffer.concat([c.update(t, 'utf8'), c.final()]); return Buffer.concat([iv, c.getAuthTag(), b]).toString('base64'); };
   const dec = (t: string) => { if (!t) return ''; const b = Buffer.from(t, 'base64'), d = createDecipheriv('aes-256-gcm', key, b.subarray(0, 12)); d.setAuthTag(b.subarray(12, 28)); return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8'); };
   const get = (k: string) => (db.prepare('SELECT v FROM kv WHERE k=?').get(k) as any)?.v as string | undefined;
   const set = (k: string, v: string) => { db.prepare('INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, v); };
   const sha = (t: string) => createHash('sha256').update(t).digest('hex');
+  // Weitere Benutzer haben eigene Tabellen. So kann eine ältere Version ihre Sitzungen nie für die des Hauptkontos halten.
+  const crypt = (p: string) => { const s = randomBytes(16); return s.toString('base64') + ':' + scryptSync(p, s, 64).toString('base64'); }, DUMMY = crypt(randomBytes(9).toString('hex'));
+  const fits = (p: string, v: string) => { const [s, h] = v.split(':'); return timingSafeEqual(Buffer.from(h, 'base64'), scryptSync(p, Buffer.from(s, 'base64'), 64)); };
   const row = (r: any): Conn => { let secret = ''; try { secret = dec(r.secret); } catch { console.error(`Key of “${r.name}” cannot be read. Did secret.key or APP_KEY change?`); } return { ...r, secret, insecure: !!r.insecure, actions: !!r.actions, enabled: !!r.enabled, opt: JSON.parse(r.opt) }; };
   return {
     get, set, seal: enc, unseal: (t: string) => { try { return dec(t); } catch { console.error('Saved notification channels cannot be read. Did secret.key or APP_KEY change?'); return ''; } }, close: () => db.close(),
     hasPassword: () => !!get('pw'),
-    setPassword(p: string) { const s = randomBytes(16); set('pw', s.toString('base64') + ':' + scryptSync(p, s, 64).toString('base64')); db.exec('DELETE FROM session'); },
-    clearPassword() { db.exec("DELETE FROM kv WHERE k='pw'; DELETE FROM session"); },
-    checkPassword(p: string) { const [s, h] = (get('pw') || ':').split(':'); if (!h) return false; const a = Buffer.from(h, 'base64'); return timingSafeEqual(a, scryptSync(p, Buffer.from(s, 'base64'), 64)); },
-    newSession(days = 30) { const t = randomBytes(32).toString('base64url'); db.prepare('DELETE FROM session WHERE exp<?').run(Date.now()); db.prepare('INSERT INTO session VALUES(?,?)').run(sha(t), Date.now() + days * 864e5); return t; },
-    session: (t: string) => !!t && !!db.prepare('SELECT 1 FROM session WHERE h=? AND exp>?').get(sha(t), Date.now()),
+    setPassword(p: string, name = MAIN) { if (name === MAIN) { set('pw', crypt(p)); db.exec('DELETE FROM session'); } else { db.prepare('UPDATE user SET pw=? WHERE name=?').run(crypt(p), name); db.prepare('DELETE FROM login WHERE usr=?').run(name); } },
+    clearPassword() { db.exec("DELETE FROM kv WHERE k='pw'; DELETE FROM session; DELETE FROM login"); },
+    checkPassword(p: string, name = MAIN) { return !!this.signIn(name, p); },
+    /** Prüft Name und Passwort. Unbekannte Namen dauern genauso lange wie bekannte. */
+    signIn(name: string, p: string): User | null { if (!name || name.toLowerCase() === MAIN) { const h = get('pw'); return h && fits(p, h) ? { name: MAIN, role: 'admin' } : null; } const u = db.prepare('SELECT * FROM user WHERE name=?').get(name) as any, ok = fits(p, u?.pw || DUMMY); return u && ok ? { name: u.name, role: u.role } : null; },
+    newSession(name = MAIN, days = 30) { const t = randomBytes(32).toString('base64url'), exp = Date.now() + days * 864e5; db.prepare('DELETE FROM session WHERE exp<?').run(Date.now()); db.prepare('DELETE FROM login WHERE exp<?').run(Date.now()); if (name === MAIN) db.prepare('INSERT INTO session VALUES(?,?)').run(sha(t), exp); else db.prepare('INSERT INTO login VALUES(?,?,?)').run(sha(t), exp, name); return t; },
+    session(t: string): User | null { if (!t) return null; const h = sha(t); if (db.prepare('SELECT 1 FROM session WHERE h=? AND exp>?').get(h, Date.now())) return { name: MAIN, role: 'admin' }; const u = db.prepare('SELECT u.name, u.role FROM login l JOIN user u ON u.name=l.usr WHERE l.h=? AND l.exp>?').get(h, Date.now()) as any; return u ? { name: u.name, role: u.role } : null; },
+    users: () => (db.prepare('SELECT name, role FROM user ORDER BY name').all() as any[]).map((u): User => ({ name: u.name, role: u.role })),
+    /** Ohne Passwort bleibt das alte. Jede Änderung beendet die Sitzungen dieses Benutzers. */
+    saveUser(name: string, role: string, p: string) { if (p) db.prepare('INSERT INTO user VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET pw=excluded.pw, role=excluded.role').run(name, crypt(p), role); else db.prepare('UPDATE user SET role=? WHERE name=?').run(role, name); db.prepare('DELETE FROM login WHERE usr=?').run(name); },
+    dropUser(name: string) { db.prepare('DELETE FROM user WHERE name=?').run(name); db.prepare('DELETE FROM login WHERE usr=?').run(name); },
+    // Archiv für die Zeitreise
+    snap(ts: number, v: Uint8Array) { db.prepare('INSERT OR REPLACE INTO snap VALUES(?,?)').run(ts, v); },
+    past: (at: number) => db.prepare('SELECT ts, v FROM snap WHERE ts<=? ORDER BY ts DESC LIMIT 1').get(at) as { ts: number; v: Uint8Array } | undefined,
+    pastRange: () => db.prepare('SELECT min(ts) AS a, max(ts) AS b FROM snap').get() as { a: number | null; b: number | null },
+    marks: (since: number) => db.prepare('SELECT ts, text FROM event WHERE sev=3 AND ts>=? ORDER BY ts DESC LIMIT 300').all(since) as { ts: number; text: string }[],
     // Nur-Lesen-Link für den Wandbildschirm: gespeichert wird allein der Fingerabdruck.
     wallLink() { const t = randomBytes(32).toString('base64url'); set('wall', sha(t)); return t; }, dropWall() { set('wall', ''); }, hasWall: () => !!get('wall'),
     wall: (t: string) => { const h = get('wall'); return !!h && !!t && timingSafeEqual(Buffer.from(h), Buffer.from(sha(t))); },
-    endSession: (t: string) => { db.prepare('DELETE FROM session WHERE h=?').run(sha(t)); },
+    endSession: (t: string) => { db.prepare('DELETE FROM session WHERE h=?').run(sha(t)); db.prepare('DELETE FROM login WHERE h=?').run(sha(t)); },
     conns: () => (db.prepare('SELECT * FROM conn ORDER BY id').all() as any[]).map(row),
     conn: (id: number) => { const r = db.prepare('SELECT * FROM conn WHERE id=?').get(id); return r ? row(r) : null; },
     saveConn(c: Omit<Conn, 'id'> & { id?: number }) {
@@ -54,6 +74,6 @@ export function openStore(dir: string, envKey?: string) {
     history: (host: string, since: number, step: number) => db.prepare('SELECT (ts/?)*? AS ts, avg(cpu) AS cpu, avg(ram) AS ram, avg(disk) AS disk FROM sample WHERE host=? AND ts>=? GROUP BY 1 ORDER BY 1').all(step, step, host, since),
     event(sev: number, text: string) { db.prepare('INSERT INTO event(ts,sev,text) VALUES(?,?,?)').run(Date.now(), sev, text); },
     events: (n = 60) => db.prepare('SELECT ts,sev,text FROM event ORDER BY id DESC LIMIT ?').all(n),
-    tidy() { db.prepare('DELETE FROM sample WHERE ts<?').run(Date.now() - 14 * 864e5); db.prepare('DELETE FROM event WHERE ts<?').run(Date.now() - 90 * 864e5); }
+    tidy() { db.prepare('DELETE FROM sample WHERE ts<?').run(Date.now() - 14 * 864e5); db.prepare('DELETE FROM snap WHERE ts<?').run(Date.now() - 14 * 864e5); db.prepare('DELETE FROM event WHERE ts<?').run(Date.now() - 90 * 864e5); }
   };
 }

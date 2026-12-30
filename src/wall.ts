@@ -8,13 +8,13 @@ export function wallState(s: ReturnType<Engine['state']>) {
     if (v.type === 'unifi') svc.push({ type: v.type, data: { off: v.off, clients: d.clients, devices: (d.devices || []).map((x: any) => ({ ...pick(x, ['on', 'role', 'rx', 'tx']), used: (x.ports || []).filter((p: any) => p.on).length })) } });
     else if (v.type === 'adguard' || v.type === 'pihole') svc.push({ type: v.type, data: pick({ ...d, off: v.off?.filter((k) => ['total', 'share', 'hist'].includes(k)) }, ['total', 'blocked', 'series', 'unit', 'hours', 'off']) });
     else if (v.type === 'printbuddy') svc.push({ type: v.type, data: { conn: v.id, printers: (d.printers || []).map((x: any) => ({ ...pick(x, ['n', 'state', 'job', 'pct', 'left', 'layer', 'layers', 'nozzle', 'bed']), dev: String(x.id) })) } });
-    else if (v.type === 'homeassistant') { if (d.weather) svc.push({ type: v.type, data: { ...(v.off?.includes('weather') ? {} : pick(d.weather, ['temp', 'unit'])), ...(v.off?.includes('sea') ? {} : { st: d.weather.st }) } }); }
+    else if (v.type === 'homeassistant') { if (d.weather) svc.push({ type: v.type, data: { ...(v.off?.includes('weather') ? {} : pick(d.weather, ['temp', 'unit'])), ...(v.off?.includes('sea') ? {} : { st: d.weather.st }), sun: d.sun } }); }
     else if (v.type === 'nut') svc.push({ type: v.type, data: { upses: (d.upses || []).map((x: any) => pick(x, ['n', 'st', 'charge', 'left'])) } });
     else if (v.type === 'proxmox') svc.push({ type: v.type, data: { storage: (d.storage || []).map((x: any) => pick(x, ['used', 'total'])) } });
   }
   return {
-    at: s.at, svc,
-    hosts: s.hosts.map((h) => ({ ...pick(h, ['id', 'type', 'kind', 'conn', 'dev', 'online', 'cpu', 'ram', 'disk', 'on', 'ups', 'sec', 'own', 'off', 'full']), units: (h.units || []).slice(0, 60).map((u) => pick(u, ['n', 'k', 'st', 'cpu', 'ram', 'fill', 'bad'])) })),
+    at: s.at, look: s.look, svc,
+    hosts: s.hosts.map((h) => ({ ...pick(h, ['id', 'type', 'kind', 'conn', 'dev', 'online', 'cpu', 'ram', 'disk', 'on', 'ups', 'sec', 'own', 'off', 'full', 'net']), maint: h.maint ? { until: h.maint.until } : undefined, units: (h.units || []).slice(0, 60).map((u) => pick(u, ['n', 'k', 'st', 'cpu', 'ram', 'fill', 'bad'])) })),
     // Verbindungsfehler können Adressen nennen, deshalb steht hier nur, welcher Dienst fehlt.
     problems: s.problems.map((p) => ({ ...pick(p, ['key', 'sev', 'host', 'src', 'since']), text: p.key.startsWith('conn:') ? `No connection to ${s.svc.find((v) => 'conn:' + v.id === p.key)?.name || p.src}` : p.text, ack: !!p.ack })),
     // Notlicht: Eine USV läuft auf Akku

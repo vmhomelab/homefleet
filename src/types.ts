@@ -4,16 +4,19 @@ export type Conn = {
   /** gewählter Zeitraum, leer = Vorgabe des Dienstes */
   range?: string;
 };
-export type Unit = { n: string; k: 'ct' | 'vm' | 'lxc' | 'disk'; st: 'run' | 'stop' | 'restart'; id?: string; img?: string; port?: string; cpu?: number; ram?: number; fill?: number; info?: string; bad?: boolean };
+/** Netzwerkverkehr in Byte je Sekunde. Manche Dienste kennen nur die Summe. */
+export type Net = { rx?: number; tx?: number; sum?: number };
+export type Unit = { n: string; k: 'ct' | 'vm' | 'lxc' | 'disk'; st: 'run' | 'stop' | 'restart'; id?: string; img?: string; port?: string; cpu?: number; ram?: number; fill?: number; info?: string; bad?: boolean; net?: Net };
 export type Host = {
   id: string; type: 'docker' | 'proxmox' | 'storage' | 'network' | 'device'; kind?: string; conn?: number; dev?: string;
   online: boolean | null; cpu?: number | null; ram?: number | null; disk?: number | null; info?: string; on?: string; own?: boolean; units?: Unit[]; can?: boolean; ups?: number; sec?: number; facts?: [string, string][]; off?: string[]; range?: string; hidden?: number;
   /** Wartung bis (0 = bis auf Weiteres), by = der Host, für den sie eingetragen ist */
-  maint?: { until: number; by: string };
+  maint?: { until: number; by: string; conn?: number };
+  net?: Net;
   /** in so vielen Tagen ist der Speicher voll */
   full?: number;
 };
-export type Metric = { cpu?: number; ram?: number; disk?: number; online?: boolean; info?: string; units?: Unit[]; disks?: Unit[] };
+export type Metric = { cpu?: number; ram?: number; disk?: number; online?: boolean; info?: string; units?: Unit[]; disks?: Unit[]; net?: Net };
 export type Problem = { key: string; sev: 1 | 2 | 3; text: string; host?: string; src: string; since?: number; ack?: { at: number; until: number; maint?: string } };
 /** Was ein Plugin nach jeder Abfrage liefert. */
 export type Result = {
@@ -32,6 +35,6 @@ export type Plugin = {
   /** Beschreibt, was „Aktionen erlauben“ hier freischaltet. Fehlt es, kann das Plugin nur lesen. */
   acts?: string;
   poll(c: Conn, mem: Record<string, any>): Promise<Result>;
-  act?(c: Conn, mem: Record<string, any>, name: string, target: string): Promise<void>;
+  act?(c: Conn, mem: Record<string, any>, name: string, target: string): Promise<string | void>;
   detail?(c: Conn, mem: Record<string, any>, what: string, target: string): Promise<unknown>;
 };

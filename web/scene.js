@@ -276,9 +276,9 @@ export function float(o, u, x, z, rot, k = 1) {
 // Feines Netz in der Mitte, grobes am Rand
 export function seaMesh(mat, far, n = 140) { const g = new T.PlaneGeometry(2, 2, n, n), p = g.attributes.position, f = (v) => Math.sign(v) * (Math.abs(v) * 45 + Math.abs(v) ** 6 * (far - 45)); for (let i = 0; i < p.count; i++) p.setXY(i, f(p.getX(i)), f(p.getY(i))); const m = new T.Mesh(g, mat); m.rotation.x = -Math.PI / 2; m.position.y = -0.9; m.renderOrder = 1; m.frustumCulled = false; return m; }
 export const makeSea = (uS, uD, fogC) => shader({
-    uniforms: { uOc: { value: 5 }, t: { value: 0 }, uHot: { value: 0 }, uHP: { value: new T.Vector2() }, fog: { value: fogC }, uDen: { value: 0.012 }, uK: { value: 1 }, uC0: { value: new T.Vector2() }, uS: { value: uS }, uD: { value: uD }, uN: { value: 0 }, uOff: { value: new T.Vector2() }, uAmp: { value: 0 }, uFl: { value: 0 }, uWl: { value: 1 }, uGl: { value: 0 }, uDim: { value: 1 } },
+    uniforms: { uOc: { value: 5 }, t: { value: 0 }, uHot: { value: 0 }, uHP: { value: new T.Vector2() }, fog: { value: fogC }, uDen: { value: 0.012 }, uK: { value: 1 }, uC0: { value: new T.Vector2() }, uS: { value: uS }, uD: { value: uD }, uN: { value: 0 }, uOff: { value: new T.Vector2() }, uAmp: { value: 0 }, uFl: { value: 0 }, uWl: { value: 1 }, uGl: { value: 0 }, uDim: { value: 1 }, uSun: { value: new T.Vector3(-0.75, 0.42, -0.55) }, uSunC: { value: new T.Color(0.5, 0.66, 0.7) }, uDeep: { value: new T.Color(0.006, 0.022, 0.032) }, uUp: { value: new T.Color(0.07, 0.145, 0.17) } },
     vertexShader: 'varying vec3 w;' + SWELL + 'void main(){ vec4 q=modelMatrix*vec4(position,1.0); w=q.xyz; q.y+=swell(w.xz); gl_Position=projectionMatrix*viewMatrix*q; }',
-    fragmentShader: `varying vec3 w; uniform float t,uHot,uDen,uK,uFl,uWl,uGl,uDim; uniform vec3 fog; uniform vec2 uHP,uC0,uOff; uniform vec4 uS[${MAX}]; uniform vec4 uD[${MAX}]; uniform int uN;
+    fragmentShader: `varying vec3 w; uniform float t,uHot,uDen,uK,uFl,uWl,uGl,uDim; uniform vec3 fog,uSun,uSunC,uDeep,uUp; uniform vec2 uHP,uC0,uOff; uniform vec4 uS[${MAX}]; uniform vec4 uD[${MAX}]; uniform int uN;
       uniform int uOc;
       float h2(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
       // Rauschen mit Steigung: ein Durchgang liefert Wellenhöhe und Neigung zugleich.
@@ -289,9 +289,9 @@ export const makeSea = (uS, uD, fogC) => shader({
       // Abstand zur Wasserlinie: 0 Beine einer Bohrinsel, 1 Schiffsrumpf mit Bug, 2 rund, 3 abgerundeter Kasten.
       float shore(vec2 k,vec2 h,float f){ if(f<.5) return length(abs(k)-h+vec2(.75,1.0))-.5; if(f>1.5&&f<2.5) return length(k)-h.x; float x=f<1.5?h.x*sqrt(clamp((h.y+.1-k.y)/2.9,0.0,1.0)):h.x; vec2 b=abs(k)-vec2(x,h.y)+.4; return length(max(b,0.0))+min(max(b.x,b.y),0.0)-.4; }
       void main(){ vec2 p=(w.xz+uOff)*vec2(.62,.95); float D=length(cameraPosition-w); float far=1.0/(1.0+D*.022); vec3 wq=wv(p); float c=wq.x; vec3 n=normalize(vec3(-wq.y*1.8*far,2.6,-wq.z*1.8*far));
-        vec3 v=normalize(cameraPosition-w), h=normalize(normalize(vec3(-.75,.42,-.55))+v); vec2 q=(w.xz-uC0)/uK;
+        vec3 v=normalize(cameraPosition-w), h=normalize(normalize(uSun)+v); vec2 q=(w.xz-uC0)/uK;
         float fr=pow(1.0-max(dot(n,v),0.0),3.0), sp=pow(max(dot(n,h),0.0),56.0), left=smoothstep(9.0,-20.0,q.x+q.y*.25);
-        vec3 col=mix(vec3(.006,.022,.032),vec3(.07,.145,.17),fr*.75+c*.07); col+=vec3(.5,.66,.70)*sp*(.03+left*.42);
+        vec3 col=mix(uDeep,uUp,fr*.75+c*.07); col+=uSunC*sp*(.03+left*.42);
         for(int i=0;i<${MAX};i++){ if(i>=uN) break; vec2 d=w.xz-uS[i].xy; bool ship=uD[i].z>.5&&uD[i].z<1.5; float near=dot(d,d); if(near>uD[i].w&&(!ship||uWl<=0.0)) continue; vec2 k=vec2(d.x*uD[i].x-d.y*uD[i].y,d.x*uD[i].y+d.y*uD[i].x); if(uS[i].z<0.0) continue;
           // Kielwasser und Bugwellen. Die Muster ziehen mit der Strömung am Rumpf entlang.
           if(ship&&uWl>0.0){ float hx=uS[i].z,hz=uS[i].w,b=hz-k.y,x=abs(k.x),bl=b/uWl; if(b>-2.0&&bl<85.0&&x<hx*.3+b*.42+2.2){ vec2 z=vec2(k.x,k.y+uFl); float m=ns(z*vec2(.5,.3)+t*.2).x-.5,l=lace(z*vec2(1.6,1.1)),end=smoothstep(85.0,55.0,bl);
@@ -311,25 +311,68 @@ export { build, pack, shader, toss };
 
 // ---------- Wetter und Notlicht. Das Wetter kommt aus Home Assistant, das Notlicht geht an, wenn eine USV auf Akku läuft.
 const SKY = { rainy: { rain: 0.55, haze: 0.35, dim: 0.2 }, pouring: { rain: 1, haze: 0.55, dim: 0.35, wind: 0.3 }, 'lightning-rainy': { rain: 0.9, haze: 0.5, dim: 0.4, wind: 0.4, bolt: 1 }, lightning: { haze: 0.3, dim: 0.35, wind: 0.3, bolt: 1 }, hail: { rain: 0.8, haze: 0.4, dim: 0.25 }, snowy: { snow: 0.9, haze: 0.45, dim: 0.05 }, 'snowy-rainy': { snow: 0.45, rain: 0.35, haze: 0.45, dim: 0.15 }, fog: { haze: 1.2 }, cloudy: { haze: 0.12, dim: 0.12 }, windy: { wind: 0.45 }, 'windy-variant': { wind: 0.45, haze: 0.12, dim: 0.1 } }, KEYS = ['rain', 'snow', 'haze', 'dim', 'wind', 'dark'];
+// Tageszeit: Farben je Sonnenhöhe in Grad. sky färbt Himmel und Dunst, deep und up das Wasser, key das Hauptlicht.
+const HOURS = [[-14, '#0a1a24', 0.62, '#9db9dc', '#05121a', '#223f4c'], [-5, '#1b2f3d', 0.8, '#c3a99c', '#0a1c26', '#3a5763'], [1, '#4f403f', 0.95, '#ffab70', '#10232b', '#8a6f64'], [9, '#2f4f60', 1.08, '#ffdcb4', '#10323f', '#6d8f98'], [30, '#2f6275', 1.2, '#fff3df', '#0f3a4a', '#6d98a5']].map(([el, sky, light, key, deep, up]) => ({ el, light, sky: new T.Color(sky), key: new T.Color(key), deep: new T.Color(deep), up: new T.Color(up) }));
+/** Sonnenstand aus Datum und Uhrzeit. Der Ort ist unbekannt: Die Länge folgt aus der Zeitzone, die Breite ist angenommen. */
+export function sunAt(at = Date.now()) {
+  const d = new Date(at), y = d.getFullYear(), a = -new Date(y, 0, 1).getTimezoneOffset(), b = -new Date(y, 6, 1).getTimezoneOffset(), day = (at - new Date(y, 0, 1)) / 864e5, lat = (a > b ? -35 : 48) * Math.PI / 180, dec = -0.409 * Math.cos((day + 10) * 2 * Math.PI / 365), h = ((d.getUTCHours() + d.getUTCMinutes() / 60 + Math.min(a, b) / 60 + 24) % 24 - 12) * Math.PI / 12;
+  return { el: Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(h)) * 180 / Math.PI, az: 180 + h * 180 / Math.PI };
+}
+/** Sturmstärke 0 bis 1 aus den offenen Ausfällen */
+export const stormOf = (n) => (n ? Math.min(1, 0.55 + n * 0.15) : 0);
 export function atmosphere(scene, sea, fogC, lights) {
-  const base = fogC.clone(), L = lights.map((l) => [l, l.intensity]), now = Object.fromEntries(KEYS.map((k) => [k, 0])); let want = {}, flash = 0, next = 4, first = true;
+  const keyL = lights[1], su0 = sea.uniforms, DEF = { sky: fogC.clone(), light: 1, key: keyL.color.clone(), deep: su0.uDeep.value.clone(), up: su0.uUp.value.clone(), dir: su0.uSun.value.clone(), pos: keyL.position.clone(), sun: su0.uSunC.value.clone() }, tone = { ...DEF, sky: DEF.sky.clone(), key: DEF.key.clone(), deep: DEF.deep.clone(), up: DEF.up.clone(), dir: DEF.dir.clone().normalize() }, aim = { ...tone, sky: tone.sky.clone(), key: tone.key.clone(), deep: tone.deep.clone(), up: tone.up.clone(), dir: tone.dir.clone() };
+  function hour(sun) {
+    if (!sun) { aim.sky.copy(DEF.sky); aim.key.copy(DEF.key); aim.deep.copy(DEF.deep); aim.up.copy(DEF.up); aim.dir.copy(DEF.dir).normalize(); aim.light = 1; return; } const i = Math.max(1, HOURS.findIndex((h) => sun.el < h.el)), j = sun.el >= HOURS.at(-1).el ? HOURS.length - 1 : i, a = HOURS[j - 1], b = HOURS[j], k = clamp((sun.el - a.el) / (b.el - a.el), 0, 1);
+    for (const c of ['sky', 'key', 'deep', 'up']) aim[c].copy(a[c]).lerp(b[c], k); aim.light = a.light + (b.light - a.light) * k;
+    // Die Sonne wandert immer im Blickfeld hinter der Flotte, nachts steht dort der Mond.
+    const up = sun.el > -5, w = Math.atan2(-0.75, -0.55) - (up ? clamp((sun.az - 180) / 100, -1, 1) * 0.95 : 0.2), e = up ? clamp(sun.el, 5, 55) * Math.PI / 180 : 0.6; aim.dir.set(Math.sin(w) * Math.cos(e), Math.sin(e), Math.cos(w) * Math.cos(e));
+  }
+  const L = lights.map((l) => [l, l.intensity]), now = Object.fromEntries(KEYS.map((k) => [k, 0])); let want = {}, flash = 0, next = 4, first = true;
   const add = (o) => { o.frustumCulled = false; o.visible = false; o.renderOrder = 4; scene.add(o); return o; }, B = 'vec3(80.0,40.0,80.0)', wrap = `vec3 q=mod(position*${B}+uV*t-cameraPosition,${B})-${B}*.5+cameraPosition;`, fx = (vs, fs, u = {}) => shader({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, uA: { value: 0 }, uV: { value: new T.Vector3() }, ...u }, vertexShader: 'uniform float t,uA; uniform vec3 uV; varying float k; ' + vs, fragmentShader: 'uniform float uA; varying float k; ' + fs });
   const N = 2200, P = new Float32Array(N * 6), E = new Float32Array(N * 2); for (let i = 0; i < N; i++) { const p = [Math.random(), Math.random(), Math.random()]; P.set(p, i * 6); P.set(p, i * 6 + 3); E[i * 2 + 1] = 1; }
   const rg = new T.BufferGeometry(); rg.setAttribute('position', new T.BufferAttribute(P, 3)); rg.setAttribute('e', new T.BufferAttribute(E, 1)); const rain = add(new T.LineSegments(rg, fx(`attribute float e; void main(){ ${wrap} q-=normalize(uV)*e*1.1; k=(1.0-e)*smoothstep(44.0,14.0,distance(q,cameraPosition)); gl_Position=projectionMatrix*viewMatrix*vec4(q,1.0); }`, 'void main(){ gl_FragColor=vec4(.62,.78,.84,k*uA*.5); }')));
   const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(new Float32Array(N * 3).map(() => Math.random()), 3)); const snow = add(new T.Points(sg, fx(`uniform float px; void main(){ ${wrap} q.xz+=sin(t*.8+position.zx*40.0)*.5; float d=distance(q,cameraPosition); k=smoothstep(46.0,24.0,d)*smoothstep(1.0,5.0,d); gl_Position=projectionMatrix*viewMatrix*vec4(q,1.0); gl_PointSize=clamp(px*.2/d,3.0,10.0); }`, 'void main(){ float r=length(gl_PointCoord-.5); gl_FragColor=vec4(.9,.96,.98,k*uA*smoothstep(.5,.15,r)); }', { px: { value: 900 } })));
   const lp = new Float32Array(MAX * 3), lg = new T.BufferGeometry(), la = new T.BufferAttribute(lp, 3); lg.setAttribute('position', la); const lamps = add(new T.Points(lg, fx('uniform float px; void main(){ vec4 m=viewMatrix*vec4(position,1.0); k=.72+.28*sin(t*2.1+position.x); gl_Position=projectionMatrix*m; gl_PointSize=clamp(px*3.4/-m.z,14.0,190.0); }', 'void main(){ float r=length(gl_PointCoord-.5)*2.0; gl_FragColor=vec4(vec3(1.0,.36,.12)*(exp(-r*r*5.0)*.55+smoothstep(.13,.05,r)*1.6)*k*uA*smoothstep(1.0,.7,r),1.0); }', { px: { value: 900 } }))); lamps.material.blending = T.AdditiveBlending; const v = new T.Vector3();
   return {
-    now, set(st, power) { want = { ...SKY[st], dark: power ? 1 : 0 }; },
+    now, tone, /** more: sun {el, az} oder leer für das feste Licht, storm 0 bis 1 */
+    set(st, power, { sun = null, storm: s = 0 } = {}) { want = { ...SKY[st], dark: power ? 1 : 0 }; if (s) { for (const [k, v] of [['rain', 0.75], ['haze', 0.35], ['dim', 0.42], ['wind', 0.75]]) want[k] = Math.max(want[k] || 0, v * s); want.bolt = 1; } hour(sun); },
     /** objs: gebaute Hosts, calm: reduzierte Bewegung, low: schwaches Gerät */
     update(dt, time, objs, H, calm, low) {
       const e = calm || first ? 1 : 1 - Math.exp(-dt * 0.9); first = false; for (const k of KEYS) { now[k] += ((want[k] || 0) - now[k]) * e; if (now[k] < 0.004 && !want[k]) now[k] = 0; }
       flash = Math.max(0, flash - dt * 1.6); if (want.bolt && !calm && time > next) { flash = 0.8; next = time + 9 + Math.random() * 14; } if (next > time + 30) next = time + 5;
-      const day = (1 - 0.7 * now.dark) * (1 - 0.45 * now.dim); L.forEach(([l, i]) => { l.intensity = i * (day + flash * 0.9); }); fogC.copy(base).multiplyScalar((1 - 0.55 * now.dark) * (1 + now.haze * 0.22 - now.dim * 0.2 + flash * 0.7)); sea.uniforms.uDim.value = (1 - 0.6 * now.dark) * (1 - 0.3 * now.dim) + flash * 0.5;
+      for (const c of ['sky', 'key', 'deep', 'up']) tone[c].lerp(aim[c], e); tone.dir.lerp(aim.dir, e).normalize(); tone.light += (aim.light - tone.light) * e; keyL.color.copy(tone.key); keyL.position.copy(tone.dir).multiplyScalar(15); su0.uSun.value.copy(tone.dir); su0.uDeep.value.copy(tone.deep); su0.uUp.value.copy(tone.up); su0.uSunC.value.copy(DEF.sun).multiply(tone.key).multiplyScalar(1.25 * (1 - 0.7 * now.dim));
+      const day = tone.light * (1 - 0.7 * now.dark) * (1 - 0.45 * now.dim); L.forEach(([l, i]) => { l.intensity = i * (day + flash * 0.9); }); fogC.copy(tone.sky).multiplyScalar((1 - 0.55 * now.dark) * (1 + now.haze * 0.22 - now.dim * 0.2 + flash * 0.7)); sea.uniforms.uDim.value = (1 - 0.6 * now.dark) * (1 - 0.3 * now.dim) + flash * 0.5;
       const drop = !calm && !low; [[rain, now.rain, -3 - now.wind * 14, -30], [snow, now.snow, -1.2, -2.3]].forEach(([o, a, x, y]) => { o.visible = drop && a > 0.01; if (!o.visible) return; const u = o.material.uniforms; u.t.value = time; u.uA.value = a; u.uV.value.set(x, y, 1); if (u.px) u.px.value = H; });
       lamps.visible = now.dark > 0.02; if (lamps.visible) { let n = 0; for (const o of objs) { if (n >= MAX || !o.g.visible) continue; v.set(0, o.tag * 0.86, o.tz || 0).applyMatrix4(o.g.matrixWorld).toArray(lp, n++ * 3); } lg.setDrawRange(0, n); la.needsUpdate = true; const u = lamps.material.uniforms; u.t.value = calm ? 0 : time; u.uA.value = now.dark; u.px.value = H; }
       return 1 + now.haze * 0.55;
     }
   };
+}
+
+// ---------- Wartung: Um den Host liegt ein gelb-schwarzes Absperrband auf Bojen, darüber dreht sich ein gelbes Warnlicht.
+const YELLOW = new T.Color('#ffcf33'), YEL = paint('#d9a81c', 0.6, 0.1), SIGN = new T.MeshBasicMaterial({ color: '#ffd23f' });
+const TAPE = shader({ side: T.DoubleSide, vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: 'varying vec2 v; void main(){ float s=step(.5,fract(v.x*1.5+v.y*.5)); gl_FragColor=vec4(mix(vec3(.012,.012,.012),vec3(1.0,.62,.03),s),1.0); }' });
+export function cordon(o, on) {
+  if (!on) { if (o.tape) o.tape.g.visible = false; return; } if (o.tape) { o.tape.g.visible = true; return; }
+  const g = new T.Group(), st = new T.Group(), a = o.hx + 1.5, b = o.hz + 1.5, P = []; for (const [x0, z0, x1, z1] of [[-a, -b, a, -b], [a, -b, a, b], [a, b, -a, b], [-a, b, -a, -b]]) { const n = Math.max(1, Math.round(Math.hypot(x1 - x0, z1 - z0) / 4.2)); for (let i = 0; i < n; i++) P.push([x0 + (x1 - x0) * i / n, z0 + (z1 - z0) * i / n]); }
+  const pos = [], uv = [], idx = []; let run = 0; P.forEach(([x, z], i) => { st.add(cyl(0.3, 0.36, 0.5, YEL, x, 0.02, z, 14), cyl(0.05, 0.05, 1, dark, x, 0.7, z, 8), cyl(0.31, 0.31, 0.1, dark, x, 0.1, z, 14)); const [x1, z1] = P[(i + 1) % P.length], L = Math.hypot(x1 - x, z1 - z), M = 6; for (let k = 0; k < M; k++) { const at = (q) => [x + (x1 - x) * q, 1.05 - Math.sin(q * Math.PI) * 0.17, z + (z1 - z) * q], p = at(k / M), q = at((k + 1) / M), v = pos.length / 3; pos.push(p[0], p[1], p[2], q[0], q[1], q[2], q[0], q[1] - 0.26, q[2], p[0], p[1] - 0.26, p[2]); uv.push(run + L * k / M, 1, run + L * (k + 1) / M, 1, run + L * (k + 1) / M, 0, run + L * k / M, 0); idx.push(v, v + 1, v + 2, v, v + 2, v + 3); } run += L; });
+  const tg = new T.BufferGeometry(); tg.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); tg.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); tg.setIndex(idx); g.add(bake(st), new T.Mesh(tg, TAPE)); const tips = P.map(([x, z]) => { const m = new T.Mesh(new T.SphereGeometry(0.13, 10, 8), SIGN); m.position.set(x, 1.28, z); g.add(m); return m; });
+  // Warnlicht mit zwei umlaufenden Lichtkegeln
+  const y = o.tag + 0.5, sp = new T.Group(); sp.position.set(o.tx || 0, y, o.tz); sp.add(new T.Mesh(new T.SphereGeometry(0.24, 16, 12), SIGN)); for (const s of [0, 1]) { const c = new T.ConeGeometry(0.75, 4.6, 20, 1, true); c.translate(0, -2.3, 0); c.rotateX(s ? Math.PI / 2 : -Math.PI / 2); sp.add(new T.Mesh(c, shader({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, vertexShader: 'varying float k; void main(){ k=abs(position.z)/4.6; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: 'varying float k; void main(){ gl_FragColor=vec4(1.0,.68,.08,.42*pow(1.0-k,1.5)); }' }))); } g.add(sp);
+  o.g.add(g); o.tape = { g, sp, tips };
+}
+export function cordonTick(o, time, still) { const c = o.tape; if (!c?.g.visible) return; c.sp.rotation.y = still ? 0.6 : time * 2.4; c.tips.forEach((m, i) => { m.visible = still || (time * 1.6 + i / c.tips.length) % 1 < 0.55; }); }
+
+// ---------- Datenverkehr als Boote. bytes je Sekunde: ab 10 KB ein Boot, je Zehnfaches kommen zwei dazu.
+export const boatsFor = (b) => (b >= 1e4 ? Math.min(9, 1 + Math.floor(Math.log10(b / 1e4) * 2)) : 0), flowOf = (n) => (!n ? [0, 0] : n.sum != null ? [n.sum / 2, n.sum / 2] : [n.rx || 0, n.tx || 0]);
+export function createBoats(scene, max = 90) {
+  const s = new T.Shape(); s.moveTo(-0.24, -0.62); s.lineTo(0.24, -0.62); s.quadraticCurveTo(0.3, 0.2, 0, 0.78); s.quadraticCurveTo(-0.3, 0.2, -0.24, -0.62); const hull = new T.ExtrudeGeometry(s, { depth: 0.26, bevelEnabled: false }); hull.rotateX(Math.PI / 2); hull.translate(0, 0.14, 0); const parts = [hull, new T.BoxGeometry(0.3, 0.24, 0.42).translate(0, 0.24, -0.16), new T.BoxGeometry(0.31, 0.09, 0.05).translate(0, 0.27, 0.06), new T.BoxGeometry(0.04, 0.3, 0.04).translate(0, 0.48, -0.22)], cols = ['#e4e9e6', '#c9d2d2', '#1d3037', '#8f9da3'].map((c) => new T.Color(c));
+  const geo = T.mergeGeometries(parts.map((p, i) => { const q = p.index ? p.toNonIndexed() : p, n = q.attributes.position.count, c = new Float32Array(n * 3); for (let k = 0; k < n; k++) cols[i].toArray(c, k * 3); q.setAttribute('color', new T.BufferAttribute(c, 3)); return q; })), im = new T.InstancedMesh(geo, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 }), max);
+  // Heckwelle: ein Keil, der nach hinten ausläuft. Lampe: heller Punkt in der Farbe der Richtung.
+  const wg = new T.PlaneGeometry(1.5, 3.6); wg.rotateX(-Math.PI / 2); wg.translate(0, 0.03, -2.1); const wk = new T.InstancedMesh(wg, shader({ transparent: true, depthWrite: false, vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0); }', fragmentShader: 'varying vec2 v; void main(){ float d=v.y,x=abs(v.x-.5)*2.0,w=.18+d*.75; float a=(smoothstep(.16,.0,abs(x-w))*.8+smoothstep(w,.0,x)*.35)*pow(1.0-d,1.4)*smoothstep(0.0,.04,d); gl_FragColor=vec4(.72,.86,.9,a*.75); }' }), max); wk.renderOrder = 2;
+  const lm = new T.InstancedMesh(new T.SphereGeometry(0.085, 8, 6).translate(0, 0.66, -0.22), new T.MeshBasicMaterial(), max), q = new T.Object3D(), IN = new T.Color('#4fd3e4'), OUT = new T.Color('#dfe6a4'); let n = 0; for (const m of [im, wk, lm]) { m.frustumCulled = false; m.count = 0; scene.add(m); }
+  return { begin() { n = 0; }, add(x, y, z, ry, k, out, tilt = 0) { if (n >= max || k < 0.02) return; q.position.set(x, y, z); q.rotation.set(tilt, ry, 0, 'YXZ'); q.scale.setScalar(k * 1.15); q.updateMatrix(); im.setMatrixAt(n, q.matrix); wk.setMatrixAt(n, q.matrix); lm.setMatrixAt(n, q.matrix); lm.setColorAt(n, out ? OUT : IN); n++; }, end() { for (const m of [im, wk, lm]) { m.count = n; m.instanceMatrix.needsUpdate = true; } if (lm.instanceColor) lm.instanceColor.needsUpdate = true; }, get count() { return n; } };
 }
 
 export function createScene(canvas, opt) {
@@ -341,7 +384,7 @@ export function createScene(canvas, opt) {
   const key = new T.DirectionalLight('#cfe6ec', 2.6); key.position.set(-9, 12, -4); scene.add(key); const fill = new T.DirectionalLight('#6fb0bd', 1.3); fill.position.set(10, 6, 12); scene.add(fill);
   const glow = new T.PointLight('#ff7a2a', 0, 16, 1.5), inside = new T.PointLight('#9feef6', 0, 5, 1.6); scene.add(glow, inside);
   const uS = Array.from({ length: MAX }, () => new T.Vector4()), uD = Array.from({ length: MAX }, () => new T.Vector4()), sea = makeSea(uS, uD, fogC), STREAM = [Math.sin(TURN.docker), Math.cos(TURN.docker)];
-  const air = atmosphere(scene, sea, fogC, [hemi, key, fill]), water = seaMesh(sea, 450), flat = new T.PlaneGeometry(900, 900), wavy = water.geometry; scene.add(water); let off = 0;
+  const air = atmosphere(scene, sea, fogC, [hemi, key, fill]), water = seaMesh(sea, 450), flat = new T.PlaneGeometry(900, 900), wavy = water.geometry; scene.add(water); let off = 0, sail = 0, boatsOn = true, routes = []; const boats = createBoats(scene);
 
   const items = new Map(); let lines = [], list = [];
   const HOME = { az: AZ, el: 0.52, r: 60, x: 0, y: 0, z: 0 }, view = { ...HOME }, goal = { ...HOME }; let fly = null, loc = { h: '', u: '' }, w = 2, h = 2, narrow = false;
@@ -366,8 +409,17 @@ export function createScene(canvas, opt) {
   // Leuchtende Verbindungen auf dem Wasser
   function cables() {
     lines.forEach((l) => { l.o.geometry.dispose(); l.o.material.dispose(); l.o.removeFromParent(); }); lines = []; const hub = [...items.values()].filter((o) => o.h.type === 'network' && !o.out).sort((a, b) => (a.h.kind === 'router') - (b.h.kind === 'router'))[0];
-    const add = (a, b, kind) => { const p = new T.Vector3(a.x, -0.84, a.z), q = new T.Vector3(b.x, -0.84, b.z), m = p.clone().add(q).multiplyScalar(0.5); m.x += (q.z - p.z) * 0.12; m.z -= (q.x - p.x) * 0.12; m.y = -0.84; const g = new T.TubeGeometry(new T.QuadraticBezierCurve3(p, m, q), 48, 0.055, 5), mt = shader({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { tl: { value: 0 }, t: sea.uniforms.t, uAmp: sea.uniforms.uAmp, uOff: sea.uniforms.uOff, uC0: sea.uniforms.uC0, c: { value: new T.Color(kind === 'net' ? '#2fb7cc' : '#c9cf86') }, L: { value: p.distanceTo(q) }, a: { value: 1 } }, vertexShader: 'varying float k;' + SWELL + 'void main(){ k=uv.x; vec3 q=position; q.y+=swell(q.xz)+.05*uAmp; gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.0); }', fragmentShader: 'varying float k; uniform float tl,L,a; uniform vec3 c; void main(){ float f=fract(k*L*.16-tl*.55); float p=smoothstep(.80,.985,f)*step(f,.99); gl_FragColor=vec4(c*(.42+p*3.0),a*(.5+p*.5)); }' }); const o = new T.Mesh(g, mt); o.renderOrder = 1; scene.add(o); lines.push({ o, a, b, kind, base: mt.uniforms.c.value.clone() }); };
+    routes = []; const add = (a, b, kind) => { const p = new T.Vector3(a.x, -0.84, a.z), q = new T.Vector3(b.x, -0.84, b.z), m = p.clone().add(q).multiplyScalar(0.5); m.x += (q.z - p.z) * 0.12; m.z -= (q.x - p.x) * 0.12; m.y = -0.84; const curve = new T.QuadraticBezierCurve3(p, m, q); if (kind !== 'mount' && !routes.some((r) => r.o === b)) routes.push({ o: b, a, curve, len: curve.getLength() }); const g = new T.TubeGeometry(curve, 48, 0.055, 5), mt = shader({ transparent: true, depthWrite: false, blending: T.AdditiveBlending, uniforms: { tl: { value: 0 }, t: sea.uniforms.t, uAmp: sea.uniforms.uAmp, uOff: sea.uniforms.uOff, uC0: sea.uniforms.uC0, c: { value: new T.Color(kind === 'net' ? '#2fb7cc' : '#c9cf86') }, L: { value: p.distanceTo(q) }, a: { value: 1 } }, vertexShader: 'varying float k;' + SWELL + 'void main(){ k=uv.x; vec3 q=position; q.y+=swell(q.xz)+.05*uAmp; gl_Position=projectionMatrix*modelViewMatrix*vec4(q,1.0); }', fragmentShader: 'varying float k; uniform float tl,L,a; uniform vec3 c; void main(){ float f=fract(k*L*.16-tl*.55); float p=smoothstep(.80,.985,f)*step(f,.99); gl_FragColor=vec4(c*(.42+p*3.0),a*(.5+p*.5)); }' }); const o = new T.Mesh(g, mt); o.renderOrder = 1; scene.add(o); lines.push({ o, a, b, kind, base: mt.uniforms.c.value.clone() }); };
     items.forEach((o) => { if (o.out) return; if (hub && o !== hub) add(hub, o, 'net'); const p = o.h.on && items.get(o.h.on); if (p && !p.out) add(p, o, 'on'); const s = o.h.mount && items.get(o.h.mount); if (s && !s.out) add(s, o, 'mount'); });
+    // Hosts ohne Leitung bekommen ihre Boote vom offenen Meer.
+    items.forEach((o) => { if (o.out || o === hub || routes.some((r) => r.o === o)) return; const p = new T.Vector3(o.x - 34, 0, o.z - 30), q = new T.Vector3(o.x, 0, o.z), curve = new T.QuadraticBezierCurve3(p, new T.Vector3(o.x - 6, 0, o.z - 24), q); routes.push({ o, a: null, curve, len: curve.getLength() }); });
+  }
+
+  // Boote fahren auf den Leitungen, rechts der Mitte: eingehend zum Host, ausgehend zurück.
+  const bp = new T.Vector3(), bt = new T.Vector3(), edge = (o) => (o ? Math.max(o.hx, o.hz * 0.8) + 1.2 : 0);
+  function traffic(low) {
+    boats.begin(); if (boatsOn && !still.matches && !loc.u) { const cut = low ? 0.4 : 1; for (const r of routes) { if (r.o.out || r.o.sp < 1 || r.o.dip > 0.3 || r.a?.dip > 0.3 || r.o.h.online === false) continue; const [rx, tx] = flowOf(r.o.h.net), a = edge(r.a) / r.len, b = 1 - edge(r.o) / r.len; if (b - a < 0.1) continue;
+      [[rx, 0], [tx, 1]].forEach(([v, back]) => { const n = Math.ceil(boatsFor(v) * cut), span = (b - a) * r.len; for (let i = 0; i < n; i++) { const k = ((sail * 1.7 / span + i / n + r.o.ph * 0.13 + back * 0.5 / n) % 1 + 1) % 1, u = a + (b - a) * (back ? 1 - k : k); r.curve.getPoint(u, bp); r.curve.getTangent(u, bt); const s = back ? -1 : 1, dx = bt.x * s, dz = bt.z * s, x = bp.x - dz * 0.62, z = bp.z + dx * 0.62; boats.add(x, -0.86 + swell(sea.uniforms, x, z), z, Math.atan2(dx, dz), Math.min(1, k * 9, (1 - k) * 9), !!back, Math.sin(sail * 2 + i) * 0.04); } }); } } boats.end();
   }
 
   const probes = [0, 1].map((i) => {
@@ -440,6 +492,7 @@ export function createScene(canvas, opt) {
     // Die Hosts liegen vor Anker, das Wasser strömt in Fahrtrichtung der Schiffe an ihnen vorbei.
     const low = level === 'minimal' || S; off += low ? 0 : dt * 2.2; water.geometry = low ? flat : wavy; su.uAmp.value = low ? 0 : 0.75 * (1 + air.now.wind); su.uFl.value = off; su.uOff.value.set(STREAM[0] * off, STREAM[1] * off); su.uWl.value = 0.42; water.position.x = view.x; water.position.z = view.z;
     let n = 0, hotO = null; beam.visible = false;
+    if (!S) sail = (sail + dt) % 1e5;
     items.forEach((o, id) => {
       if (o.sp < 1 || o.out) mov = true; if (o.sp < 1) o.sp = Math.min(1, o.sp + dt / 4.2); if (o.out) { o.out += dt / 2.6; if (o.out >= 1) { toss(o.g); items.delete(id); return; } }
       const p = o.out ? 1 - o.out * o.out : 1 - Math.pow(1 - o.sp, 3), far = 1 - p, bk = blocks(id, o) ? 1 : 0; o.dip = S ? bk : (o.dip || 0) + (bk - (o.dip || 0)) * (1 - Math.exp(-dt * 2.4)); o.g.visible = o.dip < 0.97; let px = o.x, pz = o.z, py = o.y - o.dip * 26; if (o.h.type === 'docker') { const s = o.out ? far * 60 : -far * 60; px += Math.sin(o.rot) * s; pz += Math.cos(o.rot) * s; } else py -= far * (o.h.type === 'proxmox' ? 12 : 6);
@@ -449,9 +502,9 @@ export function createScene(canvas, opt) {
       cells.forEach((c, j) => {
         const sel = loc.h === id && c.u && loc.u === c.u.n, isHot = (!run || run.found) && (hostHot || (c.u && opt.hot(id, c.u))), hov2 = hov.h === id && c.u && hov.u === c.u.n && loc.h === id;
         let a = xray ? 1 : 0, f = 0, cut = a ? 1.01 : 0; if (run) { const k = run.t - 0.7 - hi * run.per - Math.min(0.5, j * 0.035); if (k > 0 && run.t < 8.2) { a = 1; cut = 1.01; f = k < 0.75 ? 0.6 : 0.04; } else if (k <= 0) { a = 0; cut = 0; } }
-        if (isHot) { a = 1; cut = 1.01; f = (hostHot ? 0.6 : 0.36) + (S ? 0 : Math.sin(time * 2.4 + j) * 0.1); } else if (hov2 && !sel) { a = 0.8; cut = 1.01; f = 0.12; } const busy = c.u && c.u.st === 'restart'; if (busy && !isHot) { a = 1; cut = 1.01; f = 0.25 + Math.sin(time * 9) * 0.2; }
+        if (isHot) { a = 1; cut = 1.01; f = (hostHot ? 0.6 : 0.36) + (S ? 0 : Math.sin(time * 2.4 + j) * 0.1); } else if (hov2 && !sel) { a = 0.8; cut = 1.01; f = 0.12; } else if (c.u?.maint && !sel) { a = 0.75; cut = 1.01; f = 0.2; } c.mt = !isHot && !!c.u?.maint; const busy = c.u && c.u.st === 'restart'; if (busy && !isHot) { a = 1; cut = 1.01; f = 0.25 + Math.sin(time * 9) * 0.2; }
         if (sel || c.open > 0.02) { a *= 1 - c.open; }
-        const e = S ? 1 : 1 - Math.exp(-dt * 6); c.a += (a - c.a) * e; c.f += (f - c.f) * e; c.cut = cut > c.cut ? Math.min(cut, c.cut + (S ? 2 : dt * 2.6)) : c.a < 0.02 ? 0 : c.cut; c.hot += ((isHot ? 1 : 0) - c.hot) * e; const u = c.m.uniforms; u.uA.value = c.a; u.uF.value = c.f; u.uCut.value = c.cut; u.uC.value.copy(CYAN).lerp(HOT, c.hot); c.s.visible = c.a > 0.01; if (!isHot) eMax = Math.max(eMax, c.a);
+        const e = S ? 1 : 1 - Math.exp(-dt * 6); c.a += (a - c.a) * e; c.f += (f - c.f) * e; c.cut = cut > c.cut ? Math.min(cut, c.cut + (S ? 2 : dt * 2.6)) : c.a < 0.02 ? 0 : c.cut; c.hot += ((isHot ? 1 : 0) - c.hot) * e; const u = c.m.uniforms; u.uA.value = c.a; u.uF.value = c.f; u.uCut.value = c.cut; u.uC.value.copy(c.mt ? YELLOW : CYAN).lerp(HOT, c.hot); c.s.visible = c.a > 0.01; if (!isHot) eMax = Math.max(eMax, c.a);
         if (c.u) {
           const off = c.u.st === 'stop'; if (c.off !== off) { c.off = off; o.stale = true; c.main.material = off ? OFF : c.skin; if (c.win) c.win.visible = !off; }
           const tl = sel ? 1 : 0, sp = S ? 1 : dt * 0.8; c.lift = clamp(c.lift + clamp(tl - c.lift, -sp * 1.3, c.open > 0 && !sel ? 0 : sp), 0, 1); const to = sel && c.lift > 0.85 ? 1 : 0; c.open = clamp(c.open + clamp(to - c.open, -sp * 2, sp * 1.4), 0, 1);
@@ -462,11 +515,13 @@ export function createScene(canvas, opt) {
       });
       if (o.units.length) { const open = (loc.h === id && loc.u) || o.units.some((c) => c.lift > 0 || c.open > 0); if (o.units.some((c) => (c.lift > 0 && c.lift < 1) || (c.open > 0 && c.open < 1))) mov = true; pack(o, !open); }
       o.edge.material.opacity = (hostHot ? 0.9 : eMax * (run || xray ? 0.6 : 0)) + (hov.h === id && !loc.h ? 0.7 : 0); o.edge.material.color.copy(hostHot ? HOT : CYAN);
+      cordon(o, !!o.h.maint && !hostHot); cordonTick(o, time, S);
       if (!S) { const dead = hostHot; o.fans.forEach((q, i) => { q.rotation.y += dt * (9 + i * 2); }); o.spin.forEach(([q, r]) => { q.rotation.y += dt * r; }); o.leds.forEach((q, i) => { q.material.color.set(!dead && Math.sin(time * (2 + (i * 7 % 5)) + i * 1.9) > -0.35 ? '#d9e08e' : '#3c4a40'); });
         if (o.part) { const q = clamp((opt.print ? opt.print() : 68) / 100, 0.03, 1); o.part.scale.y = q; o.part.position.y = 0.35 + 0.31 * q; o.head.position.y = 0.35 + 0.62 * q + 0.25; o.ghost.visible = loc.h === id; } if (o.head && !(opt.paused && opt.paused())) { o.head.position.z = Math.sin(time * 1.7) * 0.35; o.noz.position.x = Math.sin(time * 3.1) * 0.35; } if (o.crane) o.crane.rotation.y = 2.6 + Math.sin(time * 0.16 + o.ph) * 0.7; if (o.pump) o.pump.position.y = o.pumpY + Math.sin(time * 1.1 + o.ph) * 1.1; if (o.beacon) o.beacon.visible = Math.sin(time * 2.6 + o.ph) > -0.2; if (o.flame) o.flame.scale.set(1, 0.85 + Math.sin(time * 13 + o.ph) * 0.13 + Math.sin(time * 7) * 0.1, 1); }
     });
     su.uN.value = n; const ht = hotO && (!run || run.found) ? 1 : 0; su.uHot.value += (ht - su.uHot.value) * (S ? 1 : 1 - Math.exp(-dt * 4)); if (hotO) { su.uHP.value.set(hotO.x, hotO.z); glow.position.set(hotO.x + 1, 3.4, hotO.z + 1); } glow.intensity = su.uHot.value * 90;
-    lines.forEach((l) => { const u = l.o.material.uniforms, q = (l.a === hotO || l.b === hotO) && ht; u.tl.value = q ? 0 : time; u.c.value.copy(q ? HOT : l.base); u.a.value = (l.b.sp < 1 ? 0 : 1) * (loc.h ? 0.35 : 0.8); });
+    traffic(low);
+    lines.forEach((l) => { const u = l.o.material.uniforms, q = (l.a === hotO || l.b === hotO) && ht, mt = l.b.h.maint; u.tl.value = q || mt ? 0 : time; u.c.value.copy(q ? HOT : mt ? YELLOW : l.base); u.a.value = (l.b.sp < 1 ? 0 : 1) * (loc.h ? 0.35 : 0.8); });
     probes.forEach((p, i) => { const id = lead || list[(Math.floor(time / 7 + i * 0.5) * 2 + i) % Math.max(1, list.length)], o = items.get(loc.h || id); if (o && !(lead && list.indexOf(lead) % 2 !== i)) p.tgt.set(o.x, 1, o.z); p.aim.lerp(p.tgt, S ? 1 : 1 - Math.exp(-dt * (run ? 2.4 : 0.8))); const s = i ? 1 : -1; p.g.position.set(p.aim.x + rx[0] * s * 8 - fx[0] * 3, 10.5 + Math.sin(time * 0.9 + i * 2) * 0.3 - i, p.aim.z + rx[1] * s * 8 - fx[1] * 3); p.r2.rotation.z = time * 3; p.cone.position.copy(p.g.position); p.cone.lookAt(p.aim); p.cone.scale.set(1, 1, p.g.position.distanceTo(p.aim) * 1.12); const show = !loc.h; p.g.visible = p.cone.visible = show; p.cone.material.uniforms.a.value = run ? 0.1 : 0.03; });
     inside.intensity = li ? li.intensity : 0; if (li) li.getWorldPosition(inside.position);
     extras(); if (q.aa) post(); else R.render(scene, cam); if (opt.onFrame) opt.onFrame(project);
@@ -497,7 +552,7 @@ export function createScene(canvas, opt) {
 
   ['pointermove', 'pointerdown', 'wheel'].forEach((e) => canvas.addEventListener(e, () => { busy = performance.now() + 700; }, { passive: true }));
   setQuality(opt.quality);
-  return { setQuality, info: () => ({ gpu, soft, level, auto, load: slow, size: [Math.round(w * dpr), Math.round(h * dpr)] }), refresh, setHosts, scan, visit, project, wake, zoom, setSky(st, power) { air.set(st, power); wake(); }, setXray(b) { xray = b; wake(); }, isScanning: () => !!run, get count() { return R.info.render.calls; } };
+  return { setQuality, info: () => ({ gpu, soft, level, auto, load: slow, size: [Math.round(w * dpr), Math.round(h * dpr)] }), refresh, setHosts, scan, visit, project, wake, zoom, setSky(st, power, more) { air.set(st, power, more); boatsOn = more?.boats !== false; wake(); }, get boats() { return boats.count; }, setXray(b) { xray = b; wake(); }, isScanning: () => !!run, get count() { return R.info.render.calls; } };
 }
 
 // Kleine Einzelansicht in der Gerätekarte

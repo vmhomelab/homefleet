@@ -55,6 +55,10 @@ h1{overflow-wrap:anywhere;font-weight:300;font-size:7rem;line-height:1;letter-sp
 #ctl button{font:inherit;color:inherit;border:0;min-width:44px;min-height:44px;padding:0 14px;border-radius:9px;background:rgba(110,150,160,.24);cursor:pointer}#ctl button:hover{background:rgba(110,170,182,.45)}
 #ctl :focus-visible{outline:2px solid var(--cy);outline-offset:2px}body.idle #ctl:not(:focus-within){opacity:0;pointer-events:none}
 
+/* Wartung */
+.mt{display:inline-block;font-size:1.8rem;margin-top:1.1rem;padding:.55rem 1.4rem .55rem 3.4rem;border-radius:.6rem;color:#ffe9a6;background:repeating-linear-gradient(135deg,#ffcf33 0 .8rem,#16191a .8rem 1.6rem) 0 0/2.3rem 100% no-repeat,rgba(58,46,10,.85)}
+#route span.mt{display:inline;margin:0;padding:1.9rem 0 0;font-size:1.4rem;border-radius:0;color:#ffe08a;background:none}#route span.mt::before{background:#ffd23f}#route.many span.mt:not(.on){font-size:0}
+
 @media(max-aspect-ratio:1/1){
   :root{font-size:max(8.5px,calc(100vw/48))}
   header{inset:2rem 2rem auto;grid-template-columns:1fr auto}#status{grid-row:2;margin-top:1rem!important;justify-self:start}.clock span{display:none}

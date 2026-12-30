@@ -25,7 +25,10 @@ All values come live from your services.
 | Router | Lighthouse |
 | Switch | Radio platform |
 | NAS | Tank island, one tank per disk |
-| Outage | Highlighted in orange, with message and source |
+| Outage | Highlighted in orange, with message and source, and a storm builds up |
+| Maintenance | Yellow and black barrier tape and a yellow warning light |
+| Network traffic | Boats: the more data, the more of them |
+| Time of day | Sunrise, daylight, sunset and night |
 | Power failure | The fleet runs on emergency lights |
 | Weather in Home Assistant | Rain, snow, fog or thunderstorm over the sea |
 
@@ -44,6 +47,10 @@ Click your way in: from the fleet to a ship, and from there into a single contai
 - **Set up in the browser:** add connections in the admin area and test them before saving.
 - **Tells you when something breaks:** messages through ntfy, Telegram, Discord, e-mail or a webhook, with quiet hours.
 - **Looks ahead:** warns before a disk is full, with limits you set for each host.
+- **Time travel:** move a slider to see how the fleet looked at any time in the last 14 days.
+- **Start page:** links to all your services in one place, with search.
+- **Several users:** give family members an account that can only look.
+- **3D printer control:** pause, stop, speed, temperatures, fans, light and smart plugs through Printbuddy.
 - **Ask questions:** with Ollama or Hermes, an assistant answers questions like "What's going on right now?".
 - **Read first, act later:** starting, stopping and pausing only work if you allow them for each connection.
 - **Works on phones:** the interface adapts, and you can turn 3D off completely.
@@ -239,7 +246,28 @@ Open a host to find **Alert limits** and **Maintenance**.
 
 - **Alert limits:** warn when storage, CPU or RAM passes a value. CPU and RAM only count after 10 minutes. By default, Homefleet warns when storage is 90% full. You change the defaults for all hosts under **Admin → Notifications**.
 - **Forecast:** Homefleet works out from its own history when storage will be full, and warns 14 days ahead by default. It needs at least three days of history and storage that grows steadily.
-- **Maintenance:** the host and everything on it stay silent for an hour up to a day, or until you end it.
+- **Maintenance:** the host and everything on it stay silent for an hour up to a day, or until you end it. Barrier tape marks it at sea, on every tile and on the wall display. You can also put a single service into maintenance: open it and choose **Maintenance**.
+
+## Time travel
+
+The clock button at the top right opens a slider for the last 14 days. Orange marks show outages, **Play** runs through the period. Homefleet records the state every 5 minutes and whenever an outage starts or ends, beginning with version 1.5.0. DNS logs, addresses and package lists are not recorded.
+
+## Start page
+
+**Start** lists the web interfaces of your connected services and the addresses from Traefik and Nginx Proxy Manager. Add your own links, or pick from containers with an open port. Press `/` to search, Enter opens the first match.
+
+## Users
+
+Under **Admin → Users** you add accounts:
+
+- **Read only:** sees the fleet, services, history and the links you share. Addresses, DNS logs, container logs, the assistant and all actions are not available.
+- **Administrator:** may do everything.
+
+The main account `admin` signs in without a name. Changing or removing an account signs it out everywhere.
+
+## Sky and sea
+
+Under **Admin → Display** you turn the time of day, the storm during outages and the boats on or off. Without Home Assistant, the position of the sun is estimated from the time zone of the browser. Boats need traffic values, which come from Docker, Proxmox, Beszel and UniFi.
 
 ## Wall display
 
@@ -256,6 +284,7 @@ By default, Homefleet only reads. Allow actions for each connection with **Allow
 
 - **Docker:** enable the line `ACTIONS: "1"` for `docker-tor` and run `docker compose up -d`.
 - **Proxmox:** the token needs the `VM.PowerMgmt` permission.
+- **Printbuddy:** if sign-in is turned on there, the API key also needs permission to control printers. This also covers smart plugs that are assigned to a printer there. Turning off a plug during a print, stopping a print and heating an idle printer ask for confirmation.
 
 Homefleet only shows updates. You install them in Patchhaven.
 

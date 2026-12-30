@@ -1,7 +1,16 @@
 import { basic, call, HttpError, pool } from '../http.ts';
-import type { Conn, Host, Metric, Plugin, Problem, Unit } from '../types.ts';
+import type { Conn, Host, Metric, Net, Plugin, Problem, Unit } from '../types.ts';
 
 const pct = (a: number, b: number) => (b > 0 ? Math.min(100, Math.max(0, (a / b) * 100)) : undefined);
+
+// Zählerstände in Byte je Sekunde umrechnen. Steht ein Zähler kurz still, gilt der letzte Wert noch eine Minute.
+type Meter = Map<string, { rx: number; tx: number; at: number; net?: Net }>;
+export function rate(was: Meter, now: Meter, k: string, rx: unknown, tx: unknown, at = Date.now()): Net | undefined {
+  if (typeof rx !== 'number' || typeof tx !== 'number') return; const p = was.get(k); let net: Net | undefined, t = at;
+  if (p && at > p.at) { if (rx === p.rx && tx === p.tx && at - p.at < 60_000) { net = p.net; t = p.at; } else if (rx >= p.rx && tx >= p.tx) net = { rx: (rx - p.rx) / (at - p.at) * 1000, tx: (tx - p.tx) / (at - p.at) * 1000 }; }
+  now.set(k, { rx, tx, at: t, net }); return net;
+}
+const total = (l: (Net | undefined)[]): Net | undefined => { const v = l.filter((n) => !!n); return v.length ? { rx: v.reduce((s, n) => s + (n.rx || 0), 0), tx: v.reduce((s, n) => s + (n.tx || 0), 0) } : undefined; };
 
 // ---------- Docker: jeder Host ein Schiff
 const key = (c: Conn): Record<string, string> => (c.secret ? { authorization: 'Bearer ' + c.secret } : {});
@@ -10,21 +19,21 @@ export const docker: Plugin = {
   acts: 'Start, stop and restart containers',
   async poll(c, mem) {
     const [list, info] = await Promise.all([call<any[]>(c, '/containers/json?all=1', { headers: key(c) }), call(c, '/info', { headers: key(c) }).catch(() => null)]);
-    const prev = mem.prev || {}, next: Record<string, [number, number]> = {}, use: Record<string, { cpu?: number; mem?: number; ram?: number }> = {};
+    const prev = mem.prev || {}, next: Record<string, [number, number]> = {}, use: Record<string, { cpu?: number; mem?: number; ram?: number; net?: Net }> = {}, meter: Meter = new Map();
     await pool(list.filter((x) => x.State === 'running'), 8, async (x) => {
       try {
         const s = await call(c, `/containers/${x.Id}/stats?stream=false&one-shot=true`, { headers: key(c), timeout: 6000 }), t = s.cpu_stats?.cpu_usage?.total_usage || 0, y = s.cpu_stats?.system_cpu_usage || 0, p = prev[x.Id]; next[x.Id] = [t, y];
         const used = Math.max(0, (s.memory_stats?.usage || 0) - (s.memory_stats?.stats?.inactive_file ?? s.memory_stats?.stats?.total_inactive_file ?? 0));
-        use[x.Id] = { cpu: p && y > p[1] ? pct(t - p[0], y - p[1]) : undefined, mem: used, ram: pct(used, s.memory_stats?.limit || 0) };
+        use[x.Id] = { cpu: p && y > p[1] ? pct(t - p[0], y - p[1]) : undefined, mem: used, ram: pct(used, s.memory_stats?.limit || 0) }; const N: any[] = Object.values(s.networks || {}); if (N.length) use[x.Id].net = rate(mem.net || new Map(), meter, x.Id, N.reduce((a, n) => a + (n.rx_bytes || 0), 0), N.reduce((a, n) => a + (n.tx_bytes || 0), 0));
       } catch { /* Der Container kann inzwischen beendet sein. */ }
     });
-    mem.prev = next;
+    mem.prev = next; mem.net = meter;
     const units: Unit[] = list.map((x) => {
       const n = String(x.Names?.[0] || x.Id.slice(0, 12)).replace(/^\//, ''), ports = [...new Set((x.Ports || []).filter((p: any) => p.PublicPort).map((p: any) => p.PublicPort))];
-      return { n, k: 'ct', id: x.Id, img: String(x.Image).replace(/^sha256:(.{12}).*/, '$1'), port: ports.slice(0, 4).join(', '), info: x.Status, st: x.State === 'running' ? 'run' : x.State === 'restarting' ? 'restart' : 'stop', bad: x.State === 'restarting' || /unhealthy/.test(x.Status), cpu: use[x.Id]?.cpu, ram: use[x.Id]?.ram } as Unit;
+      return { n, k: 'ct', id: x.Id, img: String(x.Image).replace(/^sha256:(.{12}).*/, '$1'), port: ports.slice(0, 4).join(', '), info: x.Status, st: x.State === 'running' ? 'run' : x.State === 'restarting' ? 'restart' : 'stop', bad: x.State === 'restarting' || /unhealthy/.test(x.Status), cpu: use[x.Id]?.cpu, ram: use[x.Id]?.ram, net: use[x.Id]?.net } as Unit;
     }).sort((a, b) => a.n.localeCompare(b.n));
     const all = Object.values(use), cpus = all.filter((u) => u.cpu !== undefined);
-    const host: Host = { id: c.name, type: 'docker', conn: c.id, online: true, units, can: c.actions, cpu: cpus.length ? Math.min(100, cpus.reduce((s, u) => s + u.cpu!, 0)) : null, ram: info?.MemTotal ? pct(all.reduce((s, u) => s + (u.mem || 0), 0), info.MemTotal) : null, disk: null, info: info ? `${info.OperatingSystem}, Docker ${info.ServerVersion}` : 'Docker' };
+    const host: Host = { id: c.name, type: 'docker', conn: c.id, online: true, units, can: c.actions, cpu: cpus.length ? Math.min(100, cpus.reduce((s, u) => s + u.cpu!, 0)) : null, ram: info?.MemTotal ? pct(all.reduce((s, u) => s + (u.mem || 0), 0), info.MemTotal) : null, disk: null, net: total(all.map((u) => u.net)), info: info ? `${info.OperatingSystem}, Docker ${info.ServerVersion}` : 'Docker' };
     return { hosts: [host], problems: units.filter((u) => u.bad).map((u): Problem => ({ key: `ct:${c.id}:${u.n}`, sev: 2, host: c.name, src: 'Docker', text: u.st === 'restart' ? `${u.n} keeps restarting` : `${u.n} reports as unhealthy` })) };
   },
   async act(c, _m, name, id) { if (!['start', 'stop', 'restart'].includes(name) || !/^[a-f0-9]{12,64}$/.test(id)) throw new Error('Unknown action.'); try { await call(c, `/containers/${id}/${name}`, { method: 'POST', headers: key(c), timeout: 40_000 }); } catch (e) { if (!(e instanceof HttpError && e.status === 304)) throw e; } },
@@ -42,8 +51,8 @@ const pve = (c: Conn) => ({ authorization: `PVEAPIToken=${c.user}=${c.secret}` }
 export const proxmox: Plugin = {
   type: 'proxmox', name: 'Proxmox VE', group: 'host', example: 'https://192.168.1.10:8006', user: 'Token ID, e.g. homefleet@pve!dashboard', secret: 'Token secret', hint: 'The token needs the PVEAuditor role on “/”. Each node becomes an oil rig.',
   acts: 'Start, shut down and restart VMs and CTs (the token then needs VM.PowerMgmt)',
-  async poll(c) {
-    const res = (await call(c, '/api2/json/cluster/resources', { headers: pve(c) })).data as any[], problems: Problem[] = [];
+  async poll(c, mem) {
+    const meter: Meter = new Map(), res = (await call(c, '/api2/json/cluster/resources', { headers: pve(c) })).data as any[], problems: Problem[] = [];
     const nodes = res.filter((x) => x.type === 'node'); if (!nodes.length) throw new Error('The token cannot see any nodes. Is the PVEAuditor role on “/” missing?');
     const backups: any[] = [];
     await pool(nodes.filter((n) => n.status === 'online'), 4, async (n) => { try { for (const t of (await call(c, `/api2/json/nodes/${encodeURIComponent(n.node)}/tasks?typefilter=vzdump&limit=12`, { headers: pve(c) })).data) if (t.endtime) backups.push({ node: n.node, id: t.id || '', at: t.starttime * 1000, end: t.endtime * 1000, ok: t.status === 'OK', text: String(t.status || '').slice(0, 140) }); } catch { /* Recht fehlt: dann ohne Sicherungen */ } });
@@ -51,8 +60,8 @@ export const proxmox: Plugin = {
     fail.forEach((b) => problems.push({ key: `bk:${c.id}:${b.node}:${b.id}:${b.at}`, sev: 2, host: b.node, src: 'Proxmox', text: `Backup ${b.id ? 'of ' + b.id + ' ' : ''}failed`, since: b.end }));
     const hosts = nodes.map((n): Host => ({
       id: n.node, type: 'proxmox', conn: c.id, online: n.status === 'online', can: c.actions, cpu: n.cpu === undefined ? null : n.cpu * 100, ram: pct(n.mem, n.maxmem) ?? null, disk: pct(n.disk, n.maxdisk) ?? null, info: 'Proxmox VE',
-      units: res.filter((x) => (x.type === 'qemu' || x.type === 'lxc') && x.node === n.node && !x.template).sort((a, b) => a.vmid - b.vmid).map((x): Unit => ({ n: String(x.name || x.vmid), k: x.type === 'lxc' ? 'lxc' : 'vm', id: `${x.node}/${x.type}/${x.vmid}`, st: x.status === 'running' ? 'run' : 'stop', img: `ID ${x.vmid}`, cpu: x.status === 'running' ? (x.cpu || 0) * 100 : 0, ram: pct(x.mem, x.maxmem) }))
-    }));
+      units: res.filter((x) => (x.type === 'qemu' || x.type === 'lxc') && x.node === n.node && !x.template).sort((a, b) => a.vmid - b.vmid).map((x): Unit => ({ n: String(x.name || x.vmid), k: x.type === 'lxc' ? 'lxc' : 'vm', id: `${x.node}/${x.type}/${x.vmid}`, st: x.status === 'running' ? 'run' : 'stop', img: `ID ${x.vmid}`, cpu: x.status === 'running' ? (x.cpu || 0) * 100 : 0, ram: pct(x.mem, x.maxmem), net: x.status === 'running' ? rate(mem.net || new Map(), meter, x.id || String(x.vmid), x.netin, x.netout) : undefined }))
+    })); mem.net = meter; for (const h of hosts) h.net = total(h.units!.map((u) => u.net));
     const seen = new Set<string>(), storage = res.filter((x) => x.type === 'storage' && x.maxdisk && !(x.shared && seen.has(x.storage)) && seen.add(x.storage)).map((x) => ({ n: x.storage, node: x.shared ? '' : x.node, used: x.disk || 0, total: x.maxdisk }));
     return { hosts, problems, data: { backups: backups.slice(0, 40), storage } };
   },
@@ -75,7 +84,7 @@ export const beszel: Plugin = {
       const i = s.info || {}, up = s.status === 'up', known = up || s.status === 'down';
       const units = cts.items.filter((x: any) => x.system === s.id).map((x: any): Unit => ({ n: x.name, k: 'ct', st: /exited|dead|created/i.test(x.status || '') ? 'stop' : 'run', img: x.image, info: x.status, cpu: x.cpu }));
       const disks = [{ n: i.rdn || 'System', k: 'disk', st: 'run', fill: i.dp } as Unit, ...Object.entries(i.efs || {}).map(([n, v]) => ({ n, k: 'disk', st: 'run', fill: Number(v) }) as Unit)];
-      metrics[s.name] = { online: known ? up : undefined, ...(up ? { cpu: i.cpu, ram: i.mp, disk: i.dp } : {}), units: units.length ? units : undefined, disks };
+      metrics[s.name] = { online: known ? up : undefined, ...(up ? { cpu: i.cpu, ram: i.mp, disk: i.dp, net: i.bb || i.b ? { sum: i.bb || i.b * 1048576 } : undefined } : {}), units: units.length ? units : undefined, disks };
       rows.push({ id: s.id, n: s.name, st: s.status, cpu: up ? i.cpu : null, ram: up ? i.mp : null, disk: up ? i.dp : null, up: i.u, temp: i.dt || null, load: i.la?.[0] ?? null });
       if (s.status === 'down') problems.push({ key: `bz:${c.id}:${s.id}`, sev: 3, host: s.name, src: 'Beszel', text: `${s.name} is offline` });
     }

@@ -11,7 +11,9 @@ import { createEngine } from './engine.ts';
 import { wallState } from './wall.ts';
 import { PLUGINS } from './plugins/index.ts';
 import { KINDS } from './notify.ts';
-import { openStore } from './store.ts';
+import { forReader, scrub, thaw } from './past.ts';
+import { dropLink, saveLink, showAll, startPage } from './start.ts';
+import { MAIN, openStore, type User } from './store.ts';
 import type { Conn } from './types.ts';
 
 const VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -57,10 +59,27 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
 
   // Fehlertexte aus der Eingabeprüfung gehen an den Browser, alles andere ins Protokoll
   const said = async (f: () => any) => { try { return await f(); } catch (e: any) { throw new Bad(400, e.message); } };
-  const api: Record<string, (q: http.IncomingMessage, b: any, u: URL, s: http.ServerResponse) => any> = {
-    'GET /api/state': () => engine.state(),
+  const api: Record<string, (q: http.IncomingMessage, b: any, u: URL, s: http.ServerResponse, me: User) => any> = {
+    'GET /api/state': (_q, _b, _u, _s, me) => (me.role === 'admin' ? engine.state() : forReader(engine.state())),
+    // Zeitreise: ohne at der aufgezeichnete Zeitraum samt Ausfällen, sonst das letzte Bild vor diesem Zeitpunkt
+    'GET /api/past': (_q, _b, u, _s, me) => {
+      const at = Number(u.searchParams.get('at')), { a, b } = store.pastRange(); if (!at) return { from: a, to: b, marks: a ? store.marks(a).map((m) => ({ ts: m.ts, text: me.role === 'admin' ? m.text : scrub(m.text) })) : [] };
+      const r = store.past(at) || (a ? store.past(a) : undefined); if (!r) throw new Bad(404, 'Nothing has been recorded yet.'); const s = { ...thaw(r.v), look: engine.look(), gap: Math.abs(at - r.ts) > 11 * 60_000 }; return me.role === 'admin' ? s : forReader(s);
+    },
+    'GET /api/start': (_q, _b, _u, _s, me) => startPage(store, engine, me.role === 'admin'),
+    'POST /api/start': (_q, b) => said(() => ({ id: saveLink(store, b) })),
+    'POST /api/start/delete': (_q, b) => { dropLink(store, str(b.id, 200)); return {}; },
+    'POST /api/start/all': () => { showAll(store); return {}; },
+    'POST /api/look': (_q, b) => { engine.setLook(b); return {}; },
+    'GET /api/users': () => ({ main: MAIN, users: store.users() }),
+    'POST /api/user': (_q, b, _u, _s, me) => {
+      const name = str(b.name, 32), role = b.role === 'admin' ? 'admin' : 'read', p = String(b.password || ''), old = store.users().find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (!/^[\p{L}\p{N}][\p{L}\p{N} ._@-]*$/u.test(name)) throw new Bad(400, 'Please enter a name with letters, digits, spaces, dots or dashes.'); if (name.toLowerCase() === MAIN || (!b.edit && old)) throw new Bad(400, 'This name is already in use.'); if (b.edit && !old) throw new Bad(404, 'This user does not exist.');
+      if (old && old.name === me.name) throw new Bad(400, 'You cannot change your own account here.'); if ((!old || p) && p.length < 10) throw new Bad(400, 'Please use at least 10 characters.'); if (!old && store.users().length >= 50) throw new Bad(400, 'There are already 50 users.'); store.saveUser(old?.name || name, role, p); store.event(0, `User ${old ? 'changed' : 'added'}: ${old?.name || name}`); return {};
+    },
+    'POST /api/user/delete': (_q, b, _u, _s, me) => { const u = store.users().find((x) => x.name === b.name); if (!u) throw new Bad(404, 'This user does not exist.'); if (u.name === me.name) throw new Bad(400, 'You cannot remove your own account.'); store.dropUser(u.name); store.event(0, 'User removed: ' + u.name); return {}; },
     'GET /api/history': (_q, _b, u) => { const h = Math.min(336, Math.max(1, Number(u.searchParams.get('h')) || 24)); return store.history(str(u.searchParams.get('host'), 64), Date.now() - h * 36e5, Math.max(60_000, Math.round((h * 36e5) / 180 / 60_000) * 60_000)); },
-    'GET /api/events': () => store.events(),
+    'GET /api/events': (_q, _b, _u, _s, me) => { const l = store.events() as any[]; return me.role === 'admin' ? l : l.map((e) => ({ ...e, text: scrub(e.text) })); },
     'GET /api/admin': () => ({ conns: store.conns().map(pubConn), status: engine.status(), own: store.hosts(), wall: store.hasWall(), plugins: Object.values(PLUGINS).map(({ poll: _p, act: _a, detail: _d, ...x }) => x) }),
     'GET /api/view': (_q, _b, u) => { try { return engine.view(Number(u.searchParams.get('conn')) || 0, str(u.searchParams.get('host'), 64)); } catch (e: any) { throw new Bad(404, e.message); } },
     'POST /api/view': async (_q, b) => { try { await engine.setView(Number(b.conn) || 0, str(b.host, 64), b); } catch (e: any) { throw new Bad(400, e.message); } return {}; },
@@ -71,7 +90,7 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
     'POST /api/channel/delete': (_q, b) => { engine.notify.drop(Number(b.id)); return {}; },
     'GET /api/limits': (_q, _b, u) => engine.limits(str(u.searchParams.get('host'), 64)),
     'POST /api/limits': (_q, b) => said(() => { const h = str(b.host, 64); if (!h) throw new Error('This host does not exist.'); engine.setLimits(h, b); return {}; }),
-    'POST /api/maintenance': (_q, b) => said(() => { const h = Number(b.hours); if (!Number.isFinite(h) || h > 8760) throw new Error('Unknown period.'); engine.maintain(str(b.host, 64), h); return {}; }),
+    'POST /api/maintenance': (_q, b) => said(() => { const h = Number(b.hours); if (!Number.isFinite(h) || h > 8760) throw new Error('Unknown period.'); engine.maintain(str(b.host, 64), Number(b.conn) || 0, h); return {}; }),
     'POST /api/conn': (_q, b) => { const c = readConn(b), was = c.id ? store.conn(c.id)! : null; if (was?.type === 'docker') engine.moveView(was.name, c.name); const id = store.saveConn(c); engine.restart(id); return { id }; },
     'POST /api/conn/test': (_q, b) => engine.test(readConn(b)),
     'POST /api/conn/delete': (_q, b) => { store.dropConn(Number(b.id)); engine.moveView('c:' + Number(b.id)); engine.sync(); return {}; },
@@ -83,7 +102,7 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
     'POST /api/ack': (_q, b) => { const keys = (Array.isArray(b.keys) ? b.keys : []).slice(0, 80).map(String), hours = Number(b.hours) || 0; if (!keys.length || hours < 0 || hours > 8760) throw new Bad(400, 'Unknown.'); if (!engine.ack(keys, hours, !!b.undo)) throw new Bad(404, 'This problem is no longer listed.'); return {}; },
     'POST /api/act': async (_q, b) => { try { await engine.act(Number(b.conn), str(b.name, 20), str(b.target, 120)); } catch (e: any) { throw new Bad(400, e.message); } return {}; },
     'POST /api/detail': async (_q, b) => { try { return { data: await engine.detail(Number(b.conn), str(b.what, 20), str(b.target, 120)) }; } catch (e: any) { throw new Bad(400, e.message); } },
-    'POST /api/password': (q, b, _u, s) => { guard('pw' + ip(q)); if (!store.checkPassword(String(b.old || ''))) { miss('pw' + ip(q)); throw new Bad(403, 'The current password is wrong.'); } if (String(b.new || '').length < 10) throw new Bad(400, 'Please use at least 10 characters.'); store.setPassword(String(b.new)); s.setHeader('set-cookie', cookie(store.newSession(), 30 * 86400)); return {}; },
+    'POST /api/password': (q, b, _u, s, me) => { guard('pw' + ip(q)); if (!store.checkPassword(String(b.old || ''), me.name)) { miss('pw' + ip(q)); throw new Bad(403, 'The current password is wrong.'); } if (String(b.new || '').length < 10) throw new Bad(400, 'Please use at least 10 characters.'); store.setPassword(String(b.new), me.name); s.setHeader('set-cookie', cookie(store.newSession(me.name), 30 * 86400)); return {}; },
     'POST /api/logout': (q, _b, _u, s) => { store.endSession(token(q)); s.setHeader('set-cookie', cookie('', 0)); return {}; },
     'POST /api/ask': async (q, b, _u, s) => {
       const c = store.conns().filter((x) => x.enabled && PLUGINS[x.type].group === 'ki').find((x) => !b.conn || x.id === Number(b.conn)); if (!c) throw new Bad(400, 'No language model is connected yet. You can add one under Admin, Connections.');
@@ -93,6 +112,8 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
       try { for await (const t of ask(c, models, engine, store.events(25), chat, stop.signal)) { any = true; s.write(t); } if (!any) s.write('The model did not answer.'); } catch (e: any) { if (!s.destroyed) s.write((any ? '\n\n' : '') + (e.code ? 'The language model is not reachable.' : e.message)); } s.end();
     }
   };
+  // Mehr als das darf ein Konto, das nur lesen kann, nicht aufrufen. Neue Adressen sind damit von selbst gesperrt.
+  const READ = new Set(['GET /api/state', 'GET /api/past', 'GET /api/history', 'GET /api/events', 'GET /api/start', 'POST /api/logout']);
   const server = http.createServer(async (q, s) => {
     const u = new URL(q.url || '/', 'http://x'), send = (code: number, v: unknown) => { if (!s.headersSent) { s.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); s.end(JSON.stringify(v)); } };
     for (const [k, v] of Object.entries({ 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY' })) s.setHeader(k, v);
@@ -100,13 +121,13 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
       if (u.pathname === '/health') return send(200, { ok: true });
       if (u.pathname.startsWith('/api/')) {
         const post = q.method === 'POST', b = post ? (() => { if (q.headers['x-homefleet'] !== '1') throw new Bad(403, 'Request rejected.'); return body(q); })() : {}, d: any = await b, key = q.method + ' ' + u.pathname, who = ip(q);
-        if (key === 'GET /api/me') return send(200, { setup: !!setup, in: store.session(token(q)) });
+        if (key === 'GET /api/me') { const me = store.session(token(q)); return send(200, { setup: !!setup, in: !!me, name: me?.name, role: me?.role, names: store.users().length > 0 }); }
         if (key === 'POST /api/setup') { if (!setup) throw new Bad(409, 'Setup is already complete.'); guard('s' + who); const a = Buffer.from(String(d.code || '').trim().toLowerCase().padEnd(10).slice(0, 10)), w = Buffer.from(setup); if (a.length !== w.length || !timingSafeEqual(a, w)) { miss('s' + who); throw new Bad(403, 'The setup code is wrong. You will find it in the container log.'); } if (String(d.password || '').length < 10) throw new Bad(400, 'Please use at least 10 characters.'); store.setPassword(String(d.password)); setup = ''; s.setHeader('set-cookie', cookie(store.newSession(), 30 * 86400)); return send(200, {}); }
-        if (key === 'POST /api/login') { guard(who); if (!store.checkPassword(String(d.password || ''))) { miss(who); throw new Bad(403, 'The password is wrong.'); } tries.delete(who); s.setHeader('set-cookie', cookie(store.newSession(), 30 * 86400)); return send(200, {}); }
+        if (key === 'POST /api/login') { guard(who); const me = store.signIn(str(d.name, 32), String(d.password || '').slice(0, 1000)); if (!me) { miss(who); throw new Bad(403, store.users().length ? 'Name or password is wrong.' : 'The password is wrong.'); } tries.delete(who); s.setHeader('set-cookie', cookie(store.newSession(me.name), 30 * 86400)); return send(200, {}); }
         // Der Wandbildschirm darf mit seinem Schlüssel nur diese eine Adresse lesen.
         if (key === 'GET /api/wall') { if (!store.session(token(q)) && !store.wall(String(q.headers['x-homefleet-wall'] || ''))) throw new Bad(401, 'This link is no longer valid.'); return send(200, { v: VERSION, ...wallState(engine.state()) }); }
-        if (!store.session(token(q))) throw new Bad(401, 'Please sign in.');
-        const f = api[key]; if (!f) throw new Bad(404, 'Unknown.'); const r = await f(q, d, u, s); return send(200, r);
+        const me = store.session(token(q)); if (!me) throw new Bad(401, 'Please sign in.'); if (me.role !== 'admin' && !READ.has(key)) throw new Bad(403, 'This account can only read.');
+        const f = api[key]; if (!f) throw new Bad(404, 'Unknown.'); const r = await f(q, d, u, s, me); return send(200, r);
       }
       if (q.method !== 'GET' && q.method !== 'HEAD') throw new Bad(405, 'Not allowed.');
       const p = normalize(decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname === '/wall' ? '/wall.html' : u.pathname)); if (p.includes('..') || p.includes('\0')) throw new Bad(404, 'Unknown.');

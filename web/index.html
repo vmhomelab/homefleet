@@ -21,12 +21,14 @@
 
 <header>
   <a class="logo" href="#overview" aria-label="Homefleet, to overview"><svg aria-hidden="true" viewBox="0 0 44 22"><path d="M22 20L2 6h12l8 7 8-7h12zM22 9l-6-5h12z"/></svg><span>Homefleet</span></a>
-  <nav aria-label="Main menu"><a href="#overview">Overview</a><a href="#services">Services</a><a href="#network">Network</a><a href="#assistant">Assistant</a><a href="#admin">Admin</a></nav>
+  <nav aria-label="Main menu"><a href="#overview">Overview</a><a href="#start">Start</a><a href="#services">Services</a><a href="#network">Network</a><a class="adm" href="#assistant">Assistant</a><a class="adm" href="#admin">Admin</a></nav>
   <div class="tools">
     <button id="b-scan" title="Start check" aria-label="Start check"><svg viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M3 10h14"/></svg></button>
     <button id="b-xray" title="X-ray view" aria-label="X-ray view" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M10 2l7 4v8l-7 4-7-4V6zM3 6l7 4 7-4M10 10v8"/></svg></button>
     <button id="b-names" title="Show names" aria-label="Show names" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M3 4h7l7 7-6 6-8-8zM6.500 7.500v.01"/></svg></button>
+    <button id="b-past" title="Time travel" aria-label="Time travel" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M10 5.500V10l3 2M3 4v4h4M3.400 8A7 7 0 1 1 3 11"/></svg></button>
     <button id="b-home" title="Reset view" aria-label="Reset view"><svg viewBox="0 0 20 20"><path d="M4 4v5h5M4.500 9a6.300 6.300 0 1 1 .6 5"/></svg></button>
+    <button id="b-out" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 20 20"><path d="M8 3H4v14h4M9 10h8M14 7l3 3-3 3"/></svg></button>
   </div>
 </header>
 
@@ -35,7 +37,7 @@
   <h1 id="head" aria-live="polite">Homelab</h1>
   <div class="side">
     <div id="dots" aria-hidden="true"></div>
-    <div><p id="sum"></p><button id="add">Add host</button></div>
+    <div><p id="sum"></p><button id="add" class="adm">Add host</button></div>
   </div>
   <div class="zoom"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button></div>
   <div class="dials" aria-label="Load">
@@ -49,7 +51,13 @@
     <div class="bar"><span>Reporting services</span><b id="a-m"></b><i><u id="a-mu"></u></i></div>
     <p id="a-since"></p>
     <button id="a-go" class="go"></button>
-    <div class="a-two"><button id="a-ack">Acknowledge</button><a href="#assistant" id="why">Explain</a></div>
+    <div class="a-two"><button id="a-ack" class="adm">Acknowledge</button><a class="adm" href="#assistant" id="why">Explain</a></div>
+  </section>
+
+  <section id="past" hidden aria-label="Time travel">
+    <div class="tt-top"><button id="tt-play" class="btn">Play</button><div><b id="tt-at" aria-live="polite"></b><span id="tt-gap"></span></div><div class="pick" id="tt-span" role="group" aria-label="Period"><button data-tt="24">1 day</button><button data-tt="72">3 days</button><button data-tt="336">14 days</button></div><input type="datetime-local" id="tt-date" aria-label="Go to date and time"><button id="tt-live" class="btn p">Back to live</button></div>
+    <div class="tt-line"><div id="tt-marks"></div><input type="range" id="tt-r" step="60000" aria-label="Time"></div>
+    <div class="tt-ends"><span id="tt-a"></span><span id="tt-m"></span><span id="tt-b"></span></div>
   </section>
 
   <div class="rails">
