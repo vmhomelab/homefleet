@@ -2,7 +2,7 @@ name: homefleet
 services:
   homefleet:
     build: .
-    image: ${HOMEFLEET_IMAGE:-homefleet:1.0.2}
+    image: ${HOMEFLEET_IMAGE:-homefleet:1.0.3}
     restart: unless-stopped
     ports: ["8080:8080"]
     volumes: ["homefleet-data:/data"]
@@ -20,7 +20,7 @@ services:
   # Gibt vom Docker-Socket dieses Hosts nur frei, was Homefleet braucht.
   docker-tor:
     build: .
-    image: ${HOMEFLEET_IMAGE:-homefleet:1.0.2}
+    image: ${HOMEFLEET_IMAGE:-homefleet:1.0.3}
     command: ["node", "src/docker-gate.ts"]
     user: "0"
     restart: unless-stopped

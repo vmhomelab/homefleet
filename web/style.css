@@ -181,8 +181,9 @@ body.intro .zoom,body.intro .dials{transform:translateX(120px);opacity:0}
 #loads span{white-space:nowrap;gap:6px}#loads b{flex:none}
 body:not([data-view=uebersicht]) #toast{bottom:28px}
 @media(min-width:1000px) and (max-width:1279px){.tile{padding:7px 6px}.tile span,.tile em,.dev div{font-size:13px;letter-spacing:-.03em}.dev small{display:none}nav a{padding:0 16px}.rails>div{padding:0 6px}#loads{column-gap:12px}#loads span{letter-spacing:-.02em}#reticle{opacity:.5}}
-@media(max-height:760px) and (min-width:1000px){.deck{height:206px}.rails{bottom:226px}.dials{bottom:300px}#core{height:70px}#alarm{top:84px;padding-block:12px 2px}#a-since{display:none}.zoom{top:112px}.side{top:auto;bottom:278px}#drawer{max-height:calc(100% - 330px)}}
-@media(max-height:680px) and (min-width:1000px){#core{height:44px}#alarm{top:76px;padding-block:10px 0}.bar{margin-bottom:6px}#dots{display:none}#loads{display:none}.dials{bottom:250px}}
+@media(max-height:930px) and (min-width:1000px){.side{top:auto;bottom:330px}.zoom{top:112px}}
+@media(max-height:800px) and (min-width:1000px){.deck{height:206px}.rails{bottom:226px}.dials{bottom:300px}#core{height:70px}#alarm{top:84px;padding-block:12px 2px}#a-since{display:none}.zoom{top:112px}.side{bottom:284px}#drawer{max-height:calc(100% - 330px)}}
+@media(max-height:680px) and (min-width:1000px){#head{max-width:none}#core{height:44px}#alarm{top:76px;padding-block:10px 0}.bar{margin-bottom:6px}#dots{display:none}#loads{display:none}.dials{bottom:250px}}
 @media(max-width:999px){
  body{overflow:auto}html,body{height:auto;min-height:100%}
  #stage{position:absolute;inset:0 0 auto;height:560px}
