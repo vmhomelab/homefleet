@@ -26,6 +26,8 @@ All values come live from your services.
 | Switch | Radio platform |
 | NAS | Tank island, one tank per disk |
 | Outage | Highlighted in orange, with message and source |
+| Power failure | The fleet runs on emergency lights |
+| Weather in Home Assistant | Rain, snow, fog or thunderstorm over the sea |
 
 Click your way in: from the fleet to a ship, and from there into a single container. Each one looks different inside, depending on the service.
 
@@ -40,6 +42,8 @@ Click your way in: from the fleet to a ship, and from there into a single contai
 
 - **Everything at a glance:** hosts, containers, VMs, network, DNS filters, updates, backups and 3D printers on one page.
 - **Set up in the browser:** add connections in the admin area and test them before saving.
+- **Tells you when something breaks:** messages through ntfy, Telegram, Discord, e-mail or a webhook, with quiet hours.
+- **Looks ahead:** warns before a disk is full, with limits you set for each host.
 - **Ask questions:** with Ollama or Hermes, an assistant answers questions like "What's going on right now?".
 - **Read first, act later:** starting, stopping and pausing only work if you allow them for each connection.
 - **Works on phones:** the interface adapts, and you can turn 3D off completely.
@@ -140,6 +144,17 @@ Everything happens under **Admin → New connection**. **Test connection** check
 | AdGuard Home | `http://192.168.1.21` | username and password |
 | Pi-hole 6 or later | `http://192.168.1.22` | app password |
 | Printbuddy | `http://192.168.1.20:8000` | API key, if login is enabled |
+| Home Assistant | `http://192.168.1.20:8123` | long-lived access token from your profile, under Security |
+| UPS through NUT | `nut://192.168.1.5:3493` | usually nothing, otherwise a NUT user |
+| TrueNAS 25.04 or later | `https://192.168.1.40` | API key and its user name; https is required |
+| Synology | `https://192.168.1.40:5001` | separate user in the administrators group, without two-factor sign-in |
+| Proxmox Backup Server | `https://192.168.1.15:8007` | API token with the Audit role on `/`, for user and token |
+| Traefik | `http://192.168.1.10:8080` | API turned on, user name and password if protected |
+| Nginx Proxy Manager | `http://192.168.1.10:81` | separate user who may view proxy hosts and certificates |
+| Tailscale | `https://api.tailscale.com` | OAuth client with `devices:core:read`, or an access token |
+| WireGuard through wg-easy 15 or later | `http://192.168.1.10:51821` | user name and password |
+| Jellyfin | `http://192.168.1.10:8096` | API key |
+| Plex | `http://192.168.1.10:32400` | X-Plex-Token |
 | PRTG | `https://192.168.1.30` | API key with read access |
 | Zabbix 6.4 or later | `http://192.168.1.25/zabbix` | API token |
 | Netdata | `http://192.168.1.11:19999` | nothing; **Belongs to host** assigns the values |
@@ -148,7 +163,7 @@ Everything happens under **Admin → New connection**. **Test connection** check
 
 - If a service runs on the same machine, enter its LAN IP, not `localhost`.
 - A host needs the same name everywhere, for example `docker-01` as the name of the Docker connection, in Beszel and in Patchhaven. Only then do all values end up on the same ship.
-- Add a NAS and other devices under **Admin → Own hosts**.
+- TrueNAS, Synology and Proxmox Backup Server appear as tank islands. Add any other NAS and other devices under **Admin → Own hosts**.
 
 ## More Docker hosts
 
@@ -206,6 +221,25 @@ Open a service or host and choose **Customize view**. You can also get there fro
 | Hosts | 24 hours to 14 days | Homefleet records this itself, starting with its first run. |
 
 The selection applies to everyone who uses this Homefleet. A value you turn off is only hidden: Homefleet keeps measuring it and still warns, for example when storage runs low.
+
+## Notifications
+
+Under **Admin → Notifications** you add one or more channels: ntfy, Telegram, Discord, e-mail or a webhook. **Send test message** checks your input before you save.
+
+- **What is reported:** outages, warnings, resolved problems, and finished or failed 3D prints. You choose which.
+- **Quiet hours:** messages wait until the morning. Outages can still come through.
+- **Silent:** acknowledged problems, hidden entries and hosts in maintenance.
+- **If a message cannot be delivered,** Homefleet tries again for about two hours. Messages waiting for another try are lost if you restart Homefleet.
+
+If Homefleet itself or its internet connection is down, no message can reach you. A second check from outside, for example with Uptime Kuma on another machine, covers that case.
+
+## Limits, forecast and maintenance
+
+Open a host to find **Alert limits** and **Maintenance**.
+
+- **Alert limits:** warn when storage, CPU or RAM passes a value. CPU and RAM only count after 10 minutes. By default, Homefleet warns when storage is 90% full. You change the defaults for all hosts under **Admin → Notifications**.
+- **Forecast:** Homefleet works out from its own history when storage will be full, and warns 14 days ahead by default. It needs at least three days of history and storage that grows steadily.
+- **Maintenance:** the host and everything on it stay silent for an hour up to a day, or until you end it.
 
 ## Wall display
 
@@ -283,7 +317,6 @@ The log then shows a new setup code. Your connections are kept.
 
 - The 3D scene shows the first 20 hosts with 60 containers each. All others are listed under **Services**.
 - One account for everyone, no user roles.
-- No notifications by email or push.
 - Host history: 14 days, one value per minute.
 
 </details>
@@ -296,7 +329,7 @@ The server is TypeScript, run directly by Node 22.18 or later, with no runtime d
 npm install && npm run check && npm test
 ```
 
-A new service is an object of type `Plugin` (`src/types.ts`) with a `poll` function, registered in `src/plugins/index.ts`. The admin form is generated from it. For its own tile and station, add one entry each in `web/app.js` (`SV`) and `web/stations.js`.
+A new service is an object of type `Plugin` (`src/types.ts`) with a `poll` function, registered in `src/plugins/index.ts`. The admin form is generated from it. For its own tile and station, add one entry each in `web/app.js` (`SV`) and `web/stations.js`, and one in `src/views.ts` (`PARTS`) for **Customize view**.
 
 Build and run from source:
 

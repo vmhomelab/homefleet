@@ -6,7 +6,7 @@ type Pair = [string, string];
 export const EMPTY: View = { off: [], hide: [], range: '' };
 
 const DNS: Pair[] = [['total', 'Queries'], ['blocked', 'Blocked queries'], ['share', 'Blocked share'], ['ms', 'Response time'], ['lock', 'Animated lock'], ['hist', 'History'], ['topBlocked', 'Most blocked'], ['topClients', 'Top clients'], ['log', 'Recent queries']];
-const MEDIA: Pair[] = [['play', 'Now playing'], ['lib', 'Library']], NAS: Pair[] = [['nums', 'System'], ['pools', 'Storage'], ['disks', 'Disks'], ['alerts', 'Alerts']], PROXY: Pair[] = [['nums', 'Totals'], ['routes', 'Routes'], ['certs', 'Certificates']], VPN: Pair[] = [['nums', 'Totals'], ['map', 'Map'], ['peers', 'Devices']];
+const MEDIA: Pair[] = [['play', 'Now playing'], ['lib', 'Library']], NAS: Pair[] = [['nums', 'System'], ['pools', 'Storage'], ['disks', 'Disks']], PROXY: Pair[] = [['nums', 'Totals'], ['routes', 'Routes'], ['certs', 'Certificates']], VPN: Pair[] = [['nums', 'Totals'], ['map', 'Map'], ['peers', 'Devices']];
 export const PARTS: Record<string, Pair[]> = {
   adguard: DNS, pihole: DNS,
   printbuddy: [['job', 'Print progress'], ['temps', 'Temperatures'], ['spools', 'Filament'], ['queue', 'Queue']],

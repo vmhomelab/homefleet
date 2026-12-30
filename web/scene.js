@@ -276,9 +276,9 @@ export function float(o, u, x, z, rot, k = 1) {
 // Feines Netz in der Mitte, grobes am Rand
 export function seaMesh(mat, far, n = 140) { const g = new T.PlaneGeometry(2, 2, n, n), p = g.attributes.position, f = (v) => Math.sign(v) * (Math.abs(v) * 45 + Math.abs(v) ** 6 * (far - 45)); for (let i = 0; i < p.count; i++) p.setXY(i, f(p.getX(i)), f(p.getY(i))); const m = new T.Mesh(g, mat); m.rotation.x = -Math.PI / 2; m.position.y = -0.9; m.renderOrder = 1; m.frustumCulled = false; return m; }
 export const makeSea = (uS, uD, fogC) => shader({
-    uniforms: { uOc: { value: 5 }, t: { value: 0 }, uHot: { value: 0 }, uHP: { value: new T.Vector2() }, fog: { value: fogC }, uDen: { value: 0.012 }, uK: { value: 1 }, uC0: { value: new T.Vector2() }, uS: { value: uS }, uD: { value: uD }, uN: { value: 0 }, uOff: { value: new T.Vector2() }, uAmp: { value: 0 }, uFl: { value: 0 }, uWl: { value: 1 }, uGl: { value: 0 } },
+    uniforms: { uOc: { value: 5 }, t: { value: 0 }, uHot: { value: 0 }, uHP: { value: new T.Vector2() }, fog: { value: fogC }, uDen: { value: 0.012 }, uK: { value: 1 }, uC0: { value: new T.Vector2() }, uS: { value: uS }, uD: { value: uD }, uN: { value: 0 }, uOff: { value: new T.Vector2() }, uAmp: { value: 0 }, uFl: { value: 0 }, uWl: { value: 1 }, uGl: { value: 0 }, uDim: { value: 1 } },
     vertexShader: 'varying vec3 w;' + SWELL + 'void main(){ vec4 q=modelMatrix*vec4(position,1.0); w=q.xyz; q.y+=swell(w.xz); gl_Position=projectionMatrix*viewMatrix*q; }',
-    fragmentShader: `varying vec3 w; uniform float t,uHot,uDen,uK,uFl,uWl,uGl; uniform vec3 fog; uniform vec2 uHP,uC0,uOff; uniform vec4 uS[${MAX}]; uniform vec4 uD[${MAX}]; uniform int uN;
+    fragmentShader: `varying vec3 w; uniform float t,uHot,uDen,uK,uFl,uWl,uGl,uDim; uniform vec3 fog; uniform vec2 uHP,uC0,uOff; uniform vec4 uS[${MAX}]; uniform vec4 uD[${MAX}]; uniform int uN;
       uniform int uOc;
       float h2(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
       // Rauschen mit Steigung: ein Durchgang liefert Wellenhöhe und Neigung zugleich.
@@ -304,21 +304,44 @@ export const makeSea = (uS, uD, fogC) => shader({
           col*=mix(.45,1.0,1.0-exp(-max(o,0.0)*1.15)); col+=vec3(.35,.5,.54)*(exp(-g*1.5)*.16+lace(k*1.5)*(exp(-g*1.5)*.5+exp(-g*.85)*lap*lap*.32))*smoothstep(3.6,2.2,o)*.62; }
         if(uGl>0.0) col+=vec3(.10,.55,.66)*uGl*(exp(-length((w.xz-vec2(0.0,2.0))*vec2(1.0,.42))*.2)*(.12+c*.45));
         if(uHot>0.0) col+=vec3(1.0,.28,.05)*uHot*.13*exp(-length(w.xz-uHP)*.32)*(.5+c);
-        float f=1.0-exp(-pow(D*uDen,2.0)); gl_FragColor=vec4(mix(col,fog*(1.0+left*1.6*(1.0-smoothstep(1.0,2.6,D*uDen))),f),1.0); }`
+        float f=1.0-exp(-pow(D*uDen,2.0)); gl_FragColor=vec4(mix(col*uDim,fog*(1.0+left*1.6*(1.0-smoothstep(1.0,2.6,D*uDen))),f),1.0); }`
   });
 
 export { build, pack, shader, toss };
+
+// ---------- Wetter und Notlicht. Das Wetter kommt aus Home Assistant, das Notlicht geht an, wenn eine USV auf Akku läuft.
+const SKY = { rainy: { rain: 0.55, haze: 0.35, dim: 0.2 }, pouring: { rain: 1, haze: 0.55, dim: 0.35, wind: 0.3 }, 'lightning-rainy': { rain: 0.9, haze: 0.5, dim: 0.4, wind: 0.4, bolt: 1 }, lightning: { haze: 0.3, dim: 0.35, wind: 0.3, bolt: 1 }, hail: { rain: 0.8, haze: 0.4, dim: 0.25 }, snowy: { snow: 0.9, haze: 0.45, dim: 0.05 }, 'snowy-rainy': { snow: 0.45, rain: 0.35, haze: 0.45, dim: 0.15 }, fog: { haze: 1.2 }, cloudy: { haze: 0.12, dim: 0.12 }, windy: { wind: 0.45 }, 'windy-variant': { wind: 0.45, haze: 0.12, dim: 0.1 } }, KEYS = ['rain', 'snow', 'haze', 'dim', 'wind', 'dark'];
+export function atmosphere(scene, sea, fogC, lights) {
+  const base = fogC.clone(), L = lights.map((l) => [l, l.intensity]), now = Object.fromEntries(KEYS.map((k) => [k, 0])); let want = {}, flash = 0, next = 4, first = true;
+  const add = (o) => { o.frustumCulled = false; o.visible = false; o.renderOrder = 4; scene.add(o); return o; }, B = 'vec3(80.0,40.0,80.0)', wrap = `vec3 q=mod(position*${B}+uV*t-cameraPosition,${B})-${B}*.5+cameraPosition;`, fx = (vs, fs, u = {}) => shader({ transparent: true, depthWrite: false, uniforms: { t: { value: 0 }, uA: { value: 0 }, uV: { value: new T.Vector3() }, ...u }, vertexShader: 'uniform float t,uA; uniform vec3 uV; varying float k; ' + vs, fragmentShader: 'uniform float uA; varying float k; ' + fs });
+  const N = 2200, P = new Float32Array(N * 6), E = new Float32Array(N * 2); for (let i = 0; i < N; i++) { const p = [Math.random(), Math.random(), Math.random()]; P.set(p, i * 6); P.set(p, i * 6 + 3); E[i * 2 + 1] = 1; }
+  const rg = new T.BufferGeometry(); rg.setAttribute('position', new T.BufferAttribute(P, 3)); rg.setAttribute('e', new T.BufferAttribute(E, 1)); const rain = add(new T.LineSegments(rg, fx(`attribute float e; void main(){ ${wrap} q-=normalize(uV)*e*1.1; k=(1.0-e)*smoothstep(44.0,14.0,distance(q,cameraPosition)); gl_Position=projectionMatrix*viewMatrix*vec4(q,1.0); }`, 'void main(){ gl_FragColor=vec4(.62,.78,.84,k*uA*.5); }')));
+  const sg = new T.BufferGeometry(); sg.setAttribute('position', new T.BufferAttribute(new Float32Array(N * 3).map(() => Math.random()), 3)); const snow = add(new T.Points(sg, fx(`uniform float px; void main(){ ${wrap} q.xz+=sin(t*.8+position.zx*40.0)*.5; float d=distance(q,cameraPosition); k=smoothstep(46.0,24.0,d)*smoothstep(1.0,5.0,d); gl_Position=projectionMatrix*viewMatrix*vec4(q,1.0); gl_PointSize=clamp(px*.2/d,3.0,10.0); }`, 'void main(){ float r=length(gl_PointCoord-.5); gl_FragColor=vec4(.9,.96,.98,k*uA*smoothstep(.5,.15,r)); }', { px: { value: 900 } })));
+  const lp = new Float32Array(MAX * 3), lg = new T.BufferGeometry(), la = new T.BufferAttribute(lp, 3); lg.setAttribute('position', la); const lamps = add(new T.Points(lg, fx('uniform float px; void main(){ vec4 m=viewMatrix*vec4(position,1.0); k=.72+.28*sin(t*2.1+position.x); gl_Position=projectionMatrix*m; gl_PointSize=clamp(px*3.4/-m.z,14.0,190.0); }', 'void main(){ float r=length(gl_PointCoord-.5)*2.0; gl_FragColor=vec4(vec3(1.0,.36,.12)*(exp(-r*r*5.0)*.55+smoothstep(.13,.05,r)*1.6)*k*uA*smoothstep(1.0,.7,r),1.0); }', { px: { value: 900 } }))); lamps.material.blending = T.AdditiveBlending; const v = new T.Vector3();
+  return {
+    now, set(st, power) { want = { ...SKY[st], dark: power ? 1 : 0 }; },
+    /** objs: gebaute Hosts, calm: reduzierte Bewegung, low: schwaches Gerät */
+    update(dt, time, objs, H, calm, low) {
+      const e = calm || first ? 1 : 1 - Math.exp(-dt * 0.9); first = false; for (const k of KEYS) { now[k] += ((want[k] || 0) - now[k]) * e; if (now[k] < 0.004 && !want[k]) now[k] = 0; }
+      flash = Math.max(0, flash - dt * 1.6); if (want.bolt && !calm && time > next) { flash = 0.8; next = time + 9 + Math.random() * 14; } if (next > time + 30) next = time + 5;
+      const day = (1 - 0.7 * now.dark) * (1 - 0.45 * now.dim); L.forEach(([l, i]) => { l.intensity = i * (day + flash * 0.9); }); fogC.copy(base).multiplyScalar((1 - 0.55 * now.dark) * (1 + now.haze * 0.22 - now.dim * 0.2 + flash * 0.7)); sea.uniforms.uDim.value = (1 - 0.6 * now.dark) * (1 - 0.3 * now.dim) + flash * 0.5;
+      const drop = !calm && !low; [[rain, now.rain, -3 - now.wind * 14, -30], [snow, now.snow, -1.2, -2.3]].forEach(([o, a, x, y]) => { o.visible = drop && a > 0.01; if (!o.visible) return; const u = o.material.uniforms; u.t.value = time; u.uA.value = a; u.uV.value.set(x, y, 1); if (u.px) u.px.value = H; });
+      lamps.visible = now.dark > 0.02; if (lamps.visible) { let n = 0; for (const o of objs) { if (n >= MAX || !o.g.visible) continue; v.set(0, o.tag * 0.86, o.tz || 0).applyMatrix4(o.g.matrixWorld).toArray(lp, n++ * 3); } lg.setDrawRange(0, n); la.needsUpdate = true; const u = lamps.material.uniforms; u.t.value = calm ? 0 : time; u.uA.value = now.dark; u.px.value = H; }
+      return 1 + now.haze * 0.55;
+    }
+  };
+}
 
 export function createScene(canvas, opt) {
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const R = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.25;
   const scene = new T.Scene(), fogC = new T.Color('#0d222c'); scene.background = fogC; scene.fog = new T.FogExp2(fogC, 0.012);
   const cam = new T.PerspectiveCamera(32, 1, 0.3, 420);
-  scene.add(new T.HemisphereLight('#9fc6d2', '#0a1418', 1.5));
+  const hemi = new T.HemisphereLight('#9fc6d2', '#0a1418', 1.5); scene.add(hemi);
   const key = new T.DirectionalLight('#cfe6ec', 2.6); key.position.set(-9, 12, -4); scene.add(key); const fill = new T.DirectionalLight('#6fb0bd', 1.3); fill.position.set(10, 6, 12); scene.add(fill);
   const glow = new T.PointLight('#ff7a2a', 0, 16, 1.5), inside = new T.PointLight('#9feef6', 0, 5, 1.6); scene.add(glow, inside);
   const uS = Array.from({ length: MAX }, () => new T.Vector4()), uD = Array.from({ length: MAX }, () => new T.Vector4()), sea = makeSea(uS, uD, fogC), STREAM = [Math.sin(TURN.docker), Math.cos(TURN.docker)];
-  const water = seaMesh(sea, 450), flat = new T.PlaneGeometry(900, 900), wavy = water.geometry; scene.add(water); let off = 0;
+  const air = atmosphere(scene, sea, fogC, [hemi, key, fill]), water = seaMesh(sea, 450), flat = new T.PlaneGeometry(900, 900), wavy = water.geometry; scene.add(water); let off = 0;
 
   const items = new Map(); let lines = [], list = [];
   const HOME = { az: AZ, el: 0.52, r: 60, x: 0, y: 0, z: 0 }, view = { ...HOME }, goal = { ...HOME }; let fly = null, loc = { h: '', u: '' }, w = 2, h = 2, narrow = false;
@@ -413,9 +436,9 @@ export function createScene(canvas, opt) {
     if (fly) { fly.t += dt / fly.dur; const k = ease(Math.min(1, fly.t)); for (const q in view) view[q] = fly.from[q] + (goal[q] - fly.from[q]) * k; view.r += Math.sin(Math.PI * k) * fly.up; if (fly.t >= 1) fly = null; } else { const k = S ? 1 : 1 - Math.exp(-dt * 4); for (const q in view) view[q] += (goal[q] - view[q]) * k; }
     const az = view.az + (S ? 0 : Math.sin(time * 0.17) * 0.02), tight = cam.aspect < 1.15 ? Math.min(2.1, 1.3 / cam.aspect) : 1, rr = view.r * tight; cam.position.set(view.x + Math.sin(az) * Math.cos(view.el) * rr, Math.max(0.2, view.y + Math.sin(view.el) * rr), view.z + Math.cos(az) * Math.cos(view.el) * rr); cam.lookAt(view.x, view.y, view.z);
     const e4 = S ? 1 : 1 - Math.exp(-dt * 3.5); side += ((opt.side ? opt.side() : 0) - side) * e4; lift += ((opt.lift ? opt.lift() : 0) - lift) * e4; cam.setViewOffset(w, h, side, lift, w, h); cam.updateMatrixWorld();
-    const den = clamp(0.62 / rr, 0.006, 0.021); scene.fog.density = den; const su = sea.uniforms; su.t.value = time; su.uDen.value = den; su.uK.value = Math.max(0.6, view.r / 29.5); su.uC0.value.set(view.x, view.z);
+    const den = clamp(0.62 / rr, 0.006, 0.021) * air.update(dt, time, [...items.values()], h, S, level === 'minimal'); scene.fog.density = den; const su = sea.uniforms; su.t.value = time; su.uDen.value = den; su.uK.value = Math.max(0.6, view.r / 29.5); su.uC0.value.set(view.x, view.z);
     // Die Hosts liegen vor Anker, das Wasser strömt in Fahrtrichtung der Schiffe an ihnen vorbei.
-    const low = level === 'minimal' || S; off += low ? 0 : dt * 2.2; water.geometry = low ? flat : wavy; su.uAmp.value = low ? 0 : 0.75; su.uFl.value = off; su.uOff.value.set(STREAM[0] * off, STREAM[1] * off); su.uWl.value = 0.42; water.position.x = view.x; water.position.z = view.z;
+    const low = level === 'minimal' || S; off += low ? 0 : dt * 2.2; water.geometry = low ? flat : wavy; su.uAmp.value = low ? 0 : 0.75 * (1 + air.now.wind); su.uFl.value = off; su.uOff.value.set(STREAM[0] * off, STREAM[1] * off); su.uWl.value = 0.42; water.position.x = view.x; water.position.z = view.z;
     let n = 0, hotO = null; beam.visible = false;
     items.forEach((o, id) => {
       if (o.sp < 1 || o.out) mov = true; if (o.sp < 1) o.sp = Math.min(1, o.sp + dt / 4.2); if (o.out) { o.out += dt / 2.6; if (o.out >= 1) { toss(o.g); items.delete(id); return; } }
@@ -474,7 +497,7 @@ export function createScene(canvas, opt) {
 
   ['pointermove', 'pointerdown', 'wheel'].forEach((e) => canvas.addEventListener(e, () => { busy = performance.now() + 700; }, { passive: true }));
   setQuality(opt.quality);
-  return { setQuality, info: () => ({ gpu, soft, level, auto, load: slow, size: [Math.round(w * dpr), Math.round(h * dpr)] }), refresh, setHosts, scan, visit, project, wake, zoom, setXray(b) { xray = b; wake(); }, isScanning: () => !!run, get count() { return R.info.render.calls; } };
+  return { setQuality, info: () => ({ gpu, soft, level, auto, load: slow, size: [Math.round(w * dpr), Math.round(h * dpr)] }), refresh, setHosts, scan, visit, project, wake, zoom, setSky(st, power) { air.set(st, power); wake(); }, setXray(b) { xray = b; wake(); }, isScanning: () => !!run, get count() { return R.info.render.calls; } };
 }
 
 // Kleine Einzelansicht in der Gerätekarte

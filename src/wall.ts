@@ -8,6 +8,8 @@ export function wallState(s: ReturnType<Engine['state']>) {
     if (v.type === 'unifi') svc.push({ type: v.type, data: { off: v.off, clients: d.clients, devices: (d.devices || []).map((x: any) => ({ ...pick(x, ['on', 'role', 'rx', 'tx']), used: (x.ports || []).filter((p: any) => p.on).length })) } });
     else if (v.type === 'adguard' || v.type === 'pihole') svc.push({ type: v.type, data: pick({ ...d, off: v.off?.filter((k) => ['total', 'share', 'hist'].includes(k)) }, ['total', 'blocked', 'series', 'unit', 'hours', 'off']) });
     else if (v.type === 'printbuddy') svc.push({ type: v.type, data: { conn: v.id, printers: (d.printers || []).map((x: any) => ({ ...pick(x, ['n', 'state', 'job', 'pct', 'left', 'layer', 'layers', 'nozzle', 'bed']), dev: String(x.id) })) } });
+    else if (v.type === 'homeassistant') { if (d.weather) svc.push({ type: v.type, data: { ...(v.off?.includes('weather') ? {} : pick(d.weather, ['temp', 'unit'])), ...(v.off?.includes('sea') ? {} : { st: d.weather.st }) } }); }
+    else if (v.type === 'nut') svc.push({ type: v.type, data: { upses: (d.upses || []).map((x: any) => pick(x, ['n', 'st', 'charge', 'left'])) } });
     else if (v.type === 'proxmox') svc.push({ type: v.type, data: { storage: (d.storage || []).map((x: any) => pick(x, ['used', 'total'])) } });
   }
   return {

@@ -94,7 +94,8 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
     for (const k of since.keys()) if (!now.has(k)) since.delete(k); before = now; first = false; const j = JSON.stringify([...since]); if (j !== dirty) { dirty = j; store.set('since', j); }
     if (Date.now() - fullAt > 36e5) foresee();
     // Mit einer gelöschten Verbindung verschwinden ihre Meldungen, gelöst sind sie damit nicht.
-    const lost = (k: string) => muted.has(k) || (!/^(host|disk|soon|cpu|ram):/.test(k) && !conns.some((c) => c.id === Number(k.split(':')[1])));
+    // Dasselbe gilt für Ereignisse wie ein fehlgeschlagenes Backup, das nur aus der Liste altert.
+    const lost = (k: string) => muted.has(k) || /^(bk|ph|uc):/.test(k) || (!/^(host|disk|soon|cpu|ram):/.test(k) && !conns.some((c) => c.id === Number(k.split(':')[1])));
     notify.check(problems, lost, (k) => { const src = Number(k.split(':')[1]); return conns.some((c) => c.id === src && live.get(src)?.ok !== true) && !k.startsWith('conn:'); });
     // Schlimmer geworden oder Frist vorbei: wieder melden. Kurz weg gilt noch nicht als gelöst, und ein stummer Dienst sagt nichts aus.
     let changed = false; for (const [k, a] of acks) {
