@@ -20,6 +20,20 @@ docker compose logs homefleet
 
 Ist Port 8080 belegt, ändere in `compose.yaml` die Zeile `ports` zum Beispiel auf `"8090:8080"`.
 
+### Fertiges Image von Docker Hub
+
+Statt selbst zu bauen, kannst du das Image laden. Es passt für amd64 und arm64, also auch für einen Raspberry Pi. Trage deinen Docker-Hub-Namen ein:
+
+```bash
+echo "HOMEFLEET_IMAGE=<docker-hub-name>/homefleet:latest" >> .env
+```
+
+```bash
+docker compose pull && docker compose up -d --no-build
+```
+
+Ist das Docker-Hub-Repository privat, vorher einmal `docker login` ausführen. Mit dem zweiten Befehl aktualisierst du später auch auf die neueste Version. Für weitere Docker-Hosts gilt dasselbe mit `-f compose.docker-host.yaml`.
+
 ## Dienste verbinden
 
 Alles Weitere geht über **Verwaltung → Neue Verbindung**. „Verbindung testen“ prüft die Eingaben vor dem Speichern.
@@ -53,7 +67,7 @@ NAS und andere Geräte legst du unter **Verwaltung → Eigene Hosts** an.
 Kopiere diesen Ordner auf den Rechner und erzeuge dort einen Schlüssel:
 
 ```bash
-echo "GATE_KEY=$(openssl rand -hex 24)" > .env
+echo "GATE_KEY=$(openssl rand -hex 24)" >> .env
 ```
 
 ```bash
@@ -126,3 +140,7 @@ npm install && npm run check && npm test
 ```
 
 Ein neuer Dienst ist ein Objekt vom Typ `Plugin` (`src/types.ts`) mit `poll`, eingetragen in `src/plugins/index.ts`. Das Formular in der Verwaltung entsteht daraus von selbst. Für eine eigene Kachel und Station kommt je ein Eintrag in `web/app.js` (`SV`) und `web/stations.js` dazu.
+
+### Neue Version veröffentlichen
+
+Version in `package.json` erhöhen, committen und dann einen passenden Tag hochladen, zum Beispiel `v1.0.1`. Der Workflow `.github/workflows/docker.yml` testet, baut und lädt das Image zu Docker Hub hoch. Von Hand startest du ihn unter **Actions → Docker-Image → Run workflow**.

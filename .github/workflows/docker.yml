@@ -1,0 +1,69 @@
+# Testet Homefleet, baut das Image für amd64 und arm64 und lädt es zu Docker Hub hoch.
+# Braucht die Secrets DOCKERHUB_USERNAME und DOCKERHUB_TOKEN sowie ein angelegtes Docker-Hub-Repository "homefleet".
+name: Docker-Image
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-image
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      HUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+      HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Prüfen und testen
+        run: npm ci && npm run check && npm test
+
+      - name: Version bestimmen
+        id: v
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME passt nicht zur Version $version in package.json."; exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # Docker Hub legt fehlende Repositories beim Hochladen selbst an, oft öffentlich. Das soll nicht aus Versehen passieren.
+      - name: Docker-Hub-Repository prüfen
+        run: |
+          if [ -z "$HUB_USER" ] || [ -z "$HUB_TOKEN" ]; then
+            echo "::error::Die Secrets DOCKERHUB_USERNAME und DOCKERHUB_TOKEN fehlen."; exit 1
+          fi
+          jwt=$(jq -n '{identifier: env.HUB_USER, secret: env.HUB_TOKEN}' | curl -sS -H 'content-type: application/json' -d @- https://hub.docker.com/v2/auth/token | jq -r '.access_token // empty')
+          if [ -z "$jwt" ]; then echo "::error::Docker Hub lehnt die Anmeldung ab. Bitte Benutzername und Token prüfen."; exit 1; fi
+          echo "::add-mask::$jwt"
+          code=$(curl -sS -o repo.json -w '%{http_code}' -H "Authorization: Bearer $jwt" "https://hub.docker.com/v2/repositories/$HUB_USER/homefleet/")
+          if [ "$code" != 200 ]; then echo "::error::Das Repository homefleet gibt es auf Docker Hub noch nicht (HTTP $code). Bitte dort zuerst anlegen."; exit 1; fi
+          echo "Privat: $(jq -r .is_private repo.json)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/homefleet:${{ steps.v.outputs.version }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/homefleet:latest
+          labels: |
+            org.opencontainers.image.title=Homefleet
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
