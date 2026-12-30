@@ -192,7 +192,7 @@ function hullGeo(L, B, D, bow) {
 // Baut einen Host mit allem, was er trägt. Rückgabe enthält Maße für Kamera, Schatten und Klickfläche.
 function build(h) {
   const g = new T.Group(), st = new T.Group(), units = [], spin = [], lab = h.units?.some((u) => u.k !== 'disk') ? labels(h.units) : null, put = (u, x, y, z) => { const o = cargo(u, x, y, z, lab, h.units.indexOf(u)); units.push(o); g.add(o.g); }; g.userData.units = units;
-  let o = { g, units, spin, fans: [], leds: [], y: 0, foam: 1, bob: 1 }; const U = h.units || [], n = U.length;
+  let o = { g, units, spin, fans: [], leds: [], y: 0, foam: h.type === 'docker' ? 1 : h.type === 'storage' ? 3 : 2, bob: 1 }; const U = h.units || [], n = U.length;
   const rail = (x, z1, z2, y) => { const c = Math.max(2, Math.round(Math.abs(z2 - z1) / 1.1)); st.add(box(0.03, 0.03, Math.abs(z2 - z1), pale, x, y + 0.36, (z1 + z2) / 2, 0)); for (let i = 0; i <= c; i++) st.add(box(0.03, 0.36, 0.03, pale, x, y + 0.18, z1 + (z2 - z1) * i / c, 0)); };
   if (h.type === 'docker') {
     const bays = Math.min(8, Math.max(3, Math.ceil(n / 5))), P = 2.34, L = bays * P + 5.6, B = 3.7, z0 = -L / 2, c0 = z0 + 3.1;
@@ -281,14 +281,20 @@ export function createScene(canvas, opt) {
       uniform int uOc;
       float h2(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
       // Rauschen mit Steigung: ein Durchgang liefert Wellenhöhe und Neigung zugleich.
-      vec3 ns(vec2 p){ vec2 i=floor(p),f=p-i,u=f*f*(3.0-2.0*f); float a=h2(i),b=h2(i+vec2(1,0))-a,c=h2(i+vec2(0,1))-a,k=h2(i+vec2(1,1))-a-b-c; return vec3(a+b*u.x+c*u.y+k*u.x*u.y,6.0*f*(1.0-f)*(vec2(b,c)+k*u.yx)); }
-      vec3 wv(vec2 p){ vec3 a=vec3(0.0); float s=.5,d=1.0; mat2 m=mat2(.8,-.6,.6,.8)*2.03,A=mat2(1.0); for(int i=0;i<5;i++){ if(i>=uOc) break; vec3 q=ns(p+t*(.22+float(i)*.12)); a.x+=s*q.x; a.yz+=s*d*(q.yz*A); p=m*p; A=m*A; s*=.5; d*=.84; } return a; }
-      void main(){ vec2 p=w.xz*vec2(.62,.95); float D=length(cameraPosition-w); float far=1.0/(1.0+D*.018); vec3 wq=wv(p); float c=wq.x; vec3 n=normalize(vec3(-wq.y*1.8*far,2.6,-wq.z*1.8*far));
+      vec3 ns(vec2 p){ vec2 i=floor(p),f=p-i,u=f*f*f*(f*(f*6.0-15.0)+10.0); float a=h2(i),b=h2(i+vec2(1,0))-a,c=h2(i+vec2(0,1))-a,k=h2(i+vec2(1,1))-a-b-c; return vec3(a+b*u.x+c*u.y+k*u.x*u.y,30.0*f*f*(f-1.0)*(f-1.0)*(vec2(b,c)+k*u.yx)); }
+      vec3 wv(vec2 p){ vec3 a=vec3(0.0); float s=.5,d=1.0; mat2 m=mat2(.8,-.6,.6,.8)*2.03,A=mat2(1.0); for(int i=0;i<5;i++){ if(i>=uOc) break; vec3 q=ns(p+t*(.22+float(i)*.12)); a.x+=s*q.x; a.yz+=s*d*(q.yz*A); p=m*p; A=m*A; s*=.5; d*=.7; } return a; }
+      // Schaumfäden: verwirbeltes Rauschen, davon nur die Grate.
+      float lace(vec2 p){ if(uOc<5) return smoothstep(.55,.95,1.0-abs(ns(p*1.2+t*.2).x-.5)*3.0)*.8; vec2 e=vec2(ns(p*.55+t*.16).x,ns(p.yx*.6-t*.13+7.0).x)-.5; p=mat2(.82,-.57,.57,.82)*p+e*2.6; float a=ns(p*1.25+t*.2).x*.6+ns(mat2(.6,.8,-.8,.6)*p*2.7-t*.28).x*.4; return smoothstep(.62,.98,1.0-abs(a-.5)*3.2); }
+      // Abstand zur Wasserlinie: 0 Beine einer Bohrinsel, 1 Schiffsrumpf mit Bug, 2 rund, 3 abgerundeter Kasten.
+      float shore(vec2 k,vec2 h,float f){ if(f<.5) return length(abs(k)-h+vec2(.75,1.0))-.5; if(f>1.5&&f<2.5) return length(k)-h.x; float x=f<1.5?h.x*sqrt(clamp((h.y+.1-k.y)/2.9,0.0,1.0)):h.x; vec2 b=abs(k)-vec2(x,h.y)+.4; return length(max(b,0.0))+min(max(b.x,b.y),0.0)-.4; }
+      void main(){ vec2 p=w.xz*vec2(.62,.95); float D=length(cameraPosition-w); float far=1.0/(1.0+D*.022); vec3 wq=wv(p); float c=wq.x; vec3 n=normalize(vec3(-wq.y*1.8*far,2.6,-wq.z*1.8*far));
         vec3 v=normalize(cameraPosition-w), h=normalize(normalize(vec3(-.75,.42,-.55))+v); vec2 q=(w.xz-uC0)/uK;
-        float fr=pow(1.0-max(dot(n,v),0.0),3.0), sp=pow(max(dot(n,h),0.0),90.0), left=smoothstep(9.0,-20.0,q.x+q.y*.25);
+        float fr=pow(1.0-max(dot(n,v),0.0),3.0), sp=pow(max(dot(n,h),0.0),56.0), left=smoothstep(9.0,-20.0,q.x+q.y*.25);
         vec3 col=mix(vec3(.006,.022,.032),vec3(.07,.145,.17),fr*.75+c*.07); col+=vec3(.5,.66,.70)*sp*(.03+left*.42);
-        for(int i=0;i<${MAX};i++){ if(i>=uN) break; vec2 d=w.xz-uS[i].xy; if(dot(d,d)>uD[i].w) continue; vec2 k=vec2(d.x*uD[i].x-d.y*uD[i].y,d.x*uD[i].y+d.y*uD[i].x); vec2 b=abs(k)-uS[i].zw; float o=length(max(b,0.0))+min(max(b.x,b.y),0.0); if(o>2.6) continue;
-          float s=smoothstep(-.4,2.6,o); col*=mix(uD[i].z>.5?.35:.6,1.0,s); col+=vec3(.35,.5,.54)*uD[i].z*smoothstep(.75,.05,abs(o+.1))*smoothstep(.38,.75,(abs(o+.1)<.75&&uD[i].z>0.0?ns(k*5.5+t*.8).x:0.0)+c*.2)*.42; }
+        for(int i=0;i<${MAX};i++){ if(i>=uN) break; vec2 d=w.xz-uS[i].xy; if(dot(d,d)>uD[i].w) continue; vec2 k=vec2(d.x*uD[i].x-d.y*uD[i].y,d.x*uD[i].y+d.y*uD[i].x); if(uS[i].z<0.0) continue; float o=shore(k,uS[i].zw,uD[i].z);
+          float e=ns(k*.7+vec2(t*.22,-t*.17)).x-.5; if(uD[i].z<.5){ vec2 b=abs(k)-uS[i].zw; col*=mix(.62,1.0,smoothstep(-2.0,2.5,max(b.x,b.y)+e)); }
+          if(o>3.6) continue; float g=max(o+e*.9,0.0), lap=.5+.5*sin(g*3.4-t*1.25+e*7.0);
+          col*=mix(.45,1.0,1.0-exp(-max(o,0.0)*1.15)); col+=vec3(.35,.5,.54)*(exp(-g*1.5)*.16+lace(k*1.5)*(exp(-g*1.5)*.5+exp(-g*.85)*lap*lap*.32))*smoothstep(3.6,2.2,o)*.62; }
         if(uHot>0.0) col+=vec3(1.0,.28,.05)*uHot*.13*exp(-length(w.xz-uHP)*.32)*(.5+c);
         float f=1.0-exp(-pow(D*uDen,2.0)); gl_FragColor=vec4(mix(col,fog*(1.0+left*1.6*(1.0-smoothstep(1.0,2.6,D*uDen))),f),1.0); }`
   });
@@ -393,7 +399,7 @@ export function createScene(canvas, opt) {
       if (o.sp < 1 || o.out) mov = true; if (o.sp < 1) o.sp = Math.min(1, o.sp + dt / 4.2); if (o.out) { o.out += dt / 2.6; if (o.out >= 1) { toss(o.g); items.delete(id); return; } }
       const p = o.out ? 1 - o.out * o.out : 1 - Math.pow(1 - o.sp, 3), far = 1 - p, bk = blocks(id, o) ? 1 : 0; o.dip = S ? bk : (o.dip || 0) + (bk - (o.dip || 0)) * (1 - Math.exp(-dt * 2.4)); o.g.visible = o.dip < 0.97; let px = o.x, pz = o.z, py = o.y - o.dip * 26; if (o.h.type === 'docker') { const s = o.out ? far * 60 : -far * 60; px += Math.sin(o.rot) * s; pz += Math.cos(o.rot) * s; } else py -= far * (o.h.type === 'proxmox' ? 12 : 6);
       if (o.bob && !S) { py += Math.sin(time * 0.9 + o.ph) * 0.07; o.g.rotation.x = Math.sin(time * 0.7 + o.ph) * 0.007; o.g.rotation.z = Math.sin(time * 0.55 + o.ph * 2) * 0.012; } o.g.position.set(px, py, pz); o.g.updateMatrixWorld(true);
-      if (n < MAX) { uS[n].set(px, pz, o.hx, o.hz); uD[n].set(Math.cos(o.rot), Math.sin(o.rot), o.foam, 0); if (o.h.type !== 'docker' && p < 0.6) uS[n].z = -9; uD[n].w = Math.min(400, (Math.hypot(Math.max(0, uS[n].z), o.hz) + 2.61) ** 2); n++; }
+      if (n < MAX) { uS[n].set(px, pz, o.hx, o.hz); uD[n].set(Math.cos(o.rot), Math.sin(o.rot), o.foam, 0); if (o.h.type !== 'docker' && p < 0.6) uS[n].z = -9; uD[n].w = Math.min(400, (Math.hypot(Math.max(0, uS[n].z), o.hz) + 3.7) ** 2); n++; }
       const hostHot = opt.hot(id), hi = list.indexOf(id), cells = o.body ? [o.body] : o.units; if (hostHot) hotO = o; let eMax = 0;
       cells.forEach((c, j) => {
         const sel = loc.h === id && c.u && loc.u === c.u.n, isHot = (!run || run.found) && (hostHot || (c.u && opt.hot(id, c.u))), hov2 = hov.h === id && c.u && hov.u === c.u.n && loc.h === id;
