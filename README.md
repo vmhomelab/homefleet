@@ -16,8 +16,6 @@ All values come live from your services.
 
 </div>
 
-> The interface is currently in German. This guide gives the German labels with a translation.
-
 ## What you see
 
 | In your homelab | On the water |
@@ -110,11 +108,11 @@ docker compose up -d
 docker compose logs homefleet
 ```
 
-The code is on the line starting with `Ersteinrichtung: Einrichtungscode`.
+The code is on the line starting with `First-time setup: setup code`.
 
 **5.** Open `http://<machine IP>:8080`, enter the code and choose your password.
 
-**6.** Go to **Verwaltung → Neue Verbindung → Docker** (Admin → New connection → Docker) and connect the first host with the address `http://docker-tor:2375`. Your first ship sails in.
+**6.** Go to **Admin → New connection → Docker** and connect the first host with the address `http://docker-tor:2375`. Your first ship sails in.
 
 If port 8080 is taken, change the `ports` line, for example to `"8090:8080"`.
 
@@ -128,7 +126,7 @@ Your data is kept.
 
 ## Connect services
 
-Everything happens under **Verwaltung → Neue Verbindung** (Admin → New connection). **Verbindung testen** (Test connection) checks your input before you save.
+Everything happens under **Admin → New connection**. **Test connection** checks your input before you save.
 
 | Service | Example address | What you need |
 |---|---|---|
@@ -138,19 +136,19 @@ Everything happens under **Verwaltung → Neue Verbindung** (Admin → New conne
 | Beszel | `http://192.168.1.20:8090` | account with the "readonly" role and the systems shared with it |
 | Patchhaven | `http://192.168.1.20:3000` | API key with the `host: get` permission |
 | Uptime Kuma | `http://192.168.1.20:3001` | API key, or username and password |
-| UniFi | `https://192.168.1.1` | API key from UniFi Network, usually with **Zertifikat nicht prüfen** (Skip certificate check) |
+| UniFi | `https://192.168.1.1` | API key from UniFi Network, usually with **Skip certificate check** |
 | AdGuard Home | `http://192.168.1.21` | username and password |
 | Pi-hole 6 or later | `http://192.168.1.22` | app password |
 | Printbuddy | `http://192.168.1.20:8000` | API key, if login is enabled |
 | PRTG | `https://192.168.1.30` | API key with read access |
 | Zabbix 6.4 or later | `http://192.168.1.25/zabbix` | API token |
-| Netdata | `http://192.168.1.11:19999` | nothing; **Gehört zu Host** (Belongs to host) assigns the values |
+| Netdata | `http://192.168.1.11:19999` | nothing; **Belongs to host** assigns the values |
 | Ollama | `http://192.168.1.12:11434` | a downloaded model |
 | Hermes Agent | `http://192.168.1.12:8642` | `API_SERVER_KEY` |
 
 - If a service runs on the same machine, enter its LAN IP, not `localhost`.
 - A host needs the same name everywhere, for example `docker-01` as the name of the Docker connection, in Beszel and in Patchhaven. Only then do all values end up on the same ship.
-- Add a NAS and other devices under **Verwaltung → Eigene Hosts** (Admin → Own hosts).
+- Add a NAS and other devices under **Admin → Own hosts**.
 
 ## More Docker hosts
 
@@ -193,7 +191,7 @@ Then enter `http://<IP>:2375` and the key from `.env` in the admin area.
 
 ## Allow actions
 
-By default, Homefleet only reads. Allow actions for each connection with **Aktionen erlauben** (Allow actions). In addition:
+By default, Homefleet only reads. Allow actions for each connection with **Allow actions**. In addition:
 
 - **Docker:** enable the line `ACTIONS: "1"` for `docker-tor` and run `docker compose up -d`.
 - **Proxmox:** the token needs the `VM.PowerMgmt` permission.
@@ -234,7 +232,7 @@ docker compose start homefleet
 <details>
 <summary><b>The browser stutters</b></summary>
 
-Usually hardware acceleration is turned off. **Verwaltung → Anzeige** (Admin → Display) shows which graphics chip the browser uses and whether it keeps up. You can also choose the graphics level there, down to **Ohne 3D** (No 3D). If it says SwiftShader, llvmpipe or "Basic Render", the CPU is doing the work instead of the graphics card: turn on hardware acceleration in your browser settings.
+Usually hardware acceleration is turned off. **Admin → Display** shows which graphics chip the browser uses and whether it keeps up. You can also choose the graphics level there, down to **No 3D**. If it says SwiftShader, llvmpipe or "Basic Render", the CPU is doing the work instead of the graphics card: turn on hardware acceleration in your browser settings.
 
 </details>
 
@@ -256,7 +254,7 @@ The log then shows a new setup code. Your connections are kept.
 <details>
 <summary><b>Limits of this version</b></summary>
 
-- The 3D scene shows the first 20 hosts with 60 containers each. All others are listed under **Dienste** (Services).
+- The 3D scene shows the first 20 hosts with 60 containers each. All others are listed under **Services**.
 - One account for everyone, no user roles.
 - No notifications by email or push.
 - Host history: 14 days, one value per minute.

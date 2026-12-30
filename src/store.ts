@@ -11,8 +11,8 @@ export function openStore(dir: string, envKey?: string) {
   mkdirSync(dir, { recursive: true });
   const keyFile = join(dir, 'secret.key'), file = join(dir, 'homefleet.db');
   let key: Buffer;
-  if (envKey) { if (envKey.length < 16) throw new Error('APP_KEY muss mindestens 16 Zeichen haben.'); key = scryptSync(envKey, 'homefleet-app-key', 32); }
-  else { if (!existsSync(keyFile)) writeFileSync(keyFile, randomBytes(32).toString('base64'), { mode: 0o600 }); key = Buffer.from(readFileSync(keyFile, 'utf8').trim(), 'base64'); if (key.length !== 32) throw new Error('secret.key ist beschädigt.'); }
+  if (envKey) { if (envKey.length < 16) throw new Error('APP_KEY must have at least 16 characters.'); key = scryptSync(envKey, 'homefleet-app-key', 32); }
+  else { if (!existsSync(keyFile)) writeFileSync(keyFile, randomBytes(32).toString('base64'), { mode: 0o600 }); key = Buffer.from(readFileSync(keyFile, 'utf8').trim(), 'base64'); if (key.length !== 32) throw new Error('secret.key is damaged.'); }
   const db = new DatabaseSync(file); chmodSync(file, 0o600);
   db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=4000;
     CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -26,7 +26,7 @@ export function openStore(dir: string, envKey?: string) {
   const get = (k: string) => (db.prepare('SELECT v FROM kv WHERE k=?').get(k) as any)?.v as string | undefined;
   const set = (k: string, v: string) => { db.prepare('INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, v); };
   const sha = (t: string) => createHash('sha256').update(t).digest('hex');
-  const row = (r: any): Conn => { let secret = ''; try { secret = dec(r.secret); } catch { console.error(`Schlüssel von „${r.name}“ lässt sich nicht lesen. Wurde secret.key oder APP_KEY geändert?`); } return { ...r, secret, insecure: !!r.insecure, actions: !!r.actions, enabled: !!r.enabled, opt: JSON.parse(r.opt) }; };
+  const row = (r: any): Conn => { let secret = ''; try { secret = dec(r.secret); } catch { console.error(`Key of “${r.name}” cannot be read. Did secret.key or APP_KEY change?`); } return { ...r, secret, insecure: !!r.insecure, actions: !!r.actions, enabled: !!r.enabled, opt: JSON.parse(r.opt) }; };
   return {
     get, set, close: () => db.close(),
     hasPassword: () => !!get('pw'),

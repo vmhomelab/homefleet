@@ -2,13 +2,13 @@ name: homefleet
 services:
   homefleet:
     build: .
-    image: ${HOMEFLEET_IMAGE:-homefleet:1.0.3}
+    image: ${HOMEFLEET_IMAGE:-homefleet:1.1.0}
     restart: unless-stopped
     ports: ["8080:8080"]
     volumes: ["homefleet-data:/data"]
     environment:
       TZ: Europe/Berlin
-      # Hinter einem Reverse-Proxy mit HTTPS beide Zeilen einschalten:
+      # Behind a reverse proxy with HTTPS, enable both lines:
       # HTTPS: "1"
       # TRUST_PROXY: "1"
     networks: [default, docker-api]
@@ -17,16 +17,16 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
-  # Gibt vom Docker-Socket dieses Hosts nur frei, was Homefleet braucht.
+  # Exposes only the parts of this host's Docker socket that Homefleet needs.
   docker-tor:
     build: .
-    image: ${HOMEFLEET_IMAGE:-homefleet:1.0.3}
+    image: ${HOMEFLEET_IMAGE:-homefleet:1.1.0}
     command: ["node", "src/docker-gate.ts"]
     user: "0"
     restart: unless-stopped
     environment:
       PORT: "2375"
-      # Nur nötig, wenn Homefleet Container starten und stoppen darf:
+      # Only needed if Homefleet may start and stop containers:
       # ACTIONS: "1"
     volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
     networks: [docker-api]

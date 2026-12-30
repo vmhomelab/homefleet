@@ -21,5 +21,5 @@ export function createGate(o: { socket?: string; actions?: boolean; key?: string
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { ACTIONS, GATE_KEY, PORT } = process.env, actions = ACTIONS === '1', server = createGate({ actions, key: GATE_KEY });
-  server.listen(Number(PORT) || 2375, () => console.log(`Docker-Tor offen, ${actions ? 'lesen, starten, stoppen und neu starten' : 'nur lesen'}${GATE_KEY ? ', mit Schlüssel' : ''}`)); for (const x of ['SIGTERM', 'SIGINT']) process.on(x, () => process.exit(0));
+  server.listen(Number(PORT) || 2375, () => console.log(`Docker gate open, ${actions ? 'read, start, stop and restart' : 'read only'}${GATE_KEY ? ', with key' : ''}`)); for (const x of ['SIGTERM', 'SIGINT']) process.on(x, () => process.exit(0));
 }

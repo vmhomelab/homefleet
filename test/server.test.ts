@@ -28,7 +28,7 @@ test('Einrichtung, Anmeldung und Schutz', async () => {
 });
 test('Alle Verbindungen lassen sich testen und speichern', async () => {
   for (const c of CONNS(svc)) { const t = await api('/api/conn/test', c); assert.deepEqual([c.type, t.j.ok, t.j.error], [c.type, true, undefined]); assert.equal((await api('/api/conn', c)).s, 200); }
-  for (const type of ['proxmox', 'patchhaven', 'kuma', 'unifi', 'adguard', 'pihole', 'printbuddy', 'prtg', 'zabbix', 'beszel']) { const c = CONNS(svc).find((x) => x.type === type)!, r = await api('/api/conn/test', { ...c, name: 'neu', secret: 'falsch' }); assert.equal(r.j.ok, false); assert.match(r.j.error, /Anmeldung abgelehnt/, type); }
+  for (const type of ['proxmox', 'patchhaven', 'kuma', 'unifi', 'adguard', 'pihole', 'printbuddy', 'prtg', 'zabbix', 'beszel']) { const c = CONNS(svc).find((x) => x.type === type)!, r = await api('/api/conn/test', { ...c, name: 'neu', secret: 'falsch' }); assert.equal(r.j.ok, false); assert.match(r.j.error, /Sign-in rejected/, type); }
 });
 test('Schlüssel bleiben auf dem Server', async () => {
   const a = await api('/api/admin'); assert.ok(!a.t.includes('geheim')); assert.ok(!(await api('/api/state')).t.includes('geheim')); assert.ok(!readFileSync(join(dir, 'homefleet.db')).includes('geheim') && !readFileSync(join(dir, 'homefleet.db-wal')).includes('geheim'));
@@ -40,15 +40,15 @@ test('Gesamtbild aus allen Diensten', async () => {
   assert.deepEqual(s.hosts.map((h: any) => h.id).sort(), ['3d-drucker', 'Pi-hole', 'docker-01', 'pve-01', 'pve-02', 'router-01', 'switch-01']);
   const d = host(s, 'docker-01'); assert.equal(d.units.length, 11); assert.equal(d.on, 'pve-01'); assert.equal(d.disk, 88); assert.equal(d.ups, 12); assert.equal(host(s, 'pve-01').units.length, 5); assert.equal(host(s, 'router-01').kind, 'router'); assert.equal(host(s, '3d-drucker').kind, 'printer');
   const of = (t: string) => s.svc.find((v: any) => v.type === t).data; assert.equal(of('kuma').monitors[4].n, 'Nextcloud "Büro"'); assert.equal(of('unifi').clients, 47); assert.equal(of('unifi').devices[1].ports.length, 24); assert.equal(of('prtg').n.up, 147); assert.equal(of('proxmox').storage.length, 2); assert.equal(of('pihole').log[1].bad, true); assert.equal(Math.round(of('adguard').ms), 9);
-  const txt = s.problems.map((p: any) => p.text); assert.ok(txt.includes('Sicherung von 101 fehlgeschlagen')); assert.ok(txt.includes('immich meldet sich als nicht gesund')); assert.ok(txt.includes('2 Sicherheitsupdates offen'));
+  const txt = s.problems.map((p: any) => p.text); assert.ok(txt.includes('Backup of 101 failed')); assert.ok(txt.includes('immich reports as unhealthy')); assert.ok(txt.includes('2 security updates pending'));
 });
 test('Eigene Hosts, Ausfall und Logbuch', async () => {
   assert.equal((await api('/api/host', { id: 'x', type: 'storage', check: 'kein port' })).s, 400);
   assert.equal((await api('/api/host', { id: 'nas-01', type: 'storage', check: svc.slice(7) })).s, 200); assert.equal((await api('/api/host', { id: 'docker-02', type: 'docker' })).s, 200); assert.equal((await api('/api/host', { id: 'tot', type: 'device', check: '127.0.0.1:1' })).s, 200);
-  const s = await until(async () => { const j = (await api('/api/state')).j; return host(j, 'tot')?.online === false && j; }); assert.equal(host(s, 'nas-01').online, true); assert.equal(host(s, 'nas-01').units.length, 4); assert.equal(host(s, 'docker-02').units.length, 3); assert.ok(s.problems.some((p: any) => p.text === 'tot ist offline'));
+  const s = await until(async () => { const j = (await api('/api/state')).j; return host(j, 'tot')?.online === false && j; }); assert.equal(host(s, 'nas-01').online, true); assert.equal(host(s, 'nas-01').units.length, 4); assert.equal(host(s, 'docker-02').units.length, 3); assert.ok(s.problems.some((p: any) => p.text === 'tot is offline'));
   await api('/api/host/delete', { id: 'tot' }); mock.m.nas = true;
-  const f = await until(async () => { await api('/api/scan', {}); const j = (await api('/api/state')).j; return j.problems.some((p: any) => p.text === 'Jellyfin ist nicht erreichbar') && j.problems.filter((p: any) => p.host === 'nas-01').length >= 4 && j; }); assert.equal(host(f, 'nas-01').online, true); assert.ok(!f.problems.some((p: any) => p.text === 'nas-01 ist offline')); await until(async () => (await api('/api/events')).j.some((e: any) => e.text === 'Beszel hat keinen Kontakt zu nas-01'));
-  mock.m.nas = false; await until(async () => (await api('/api/scan', {}), await api('/api/events')).j.some((e: any) => e.text === 'Behoben: Beszel hat keinen Kontakt zu nas-01'));
+  const f = await until(async () => { await api('/api/scan', {}); const j = (await api('/api/state')).j; return j.problems.some((p: any) => p.text === 'Jellyfin is not reachable') && j.problems.filter((p: any) => p.host === 'nas-01').length >= 4 && j; }); assert.equal(host(f, 'nas-01').online, true); assert.ok(!f.problems.some((p: any) => p.text === 'nas-01 is offline')); await until(async () => (await api('/api/events')).j.some((e: any) => e.text === 'Beszel has no contact with nas-01'));
+  mock.m.nas = false; await until(async () => (await api('/api/scan', {}), await api('/api/events')).j.some((e: any) => e.text === 'Resolved: Beszel has no contact with nas-01'));
 });
 test('Aktionen nur, wenn sie erlaubt sind', async () => {
   const d = await id('docker'), s = (await api('/api/state')).j, u = host(s, 'docker-01').units.find((x: any) => x.n === 'mealie'); assert.equal((await api('/api/act', { conn: d, name: 'stop', target: u.id })).s, 200); assert.ok(mock.m.stopped.has(u.id));
@@ -73,7 +73,7 @@ test('Oberfläche kommt gepackt und wird nicht doppelt geladen', async () => {
     assert.equal((await fetch(url.replace('three.js', 'fonts'))).status, 404);
   } finally { a.close(); rmSync(d, { recursive: true }); }
 });
-test('Kleinteile', () => { assert.equal(prom('a{b="c\\"d"} 1.5\n#x\nz 2')[0].l.b, 'c"d'); assert.match(explain(new HttpError(302, '')), /leitet weiter/); assert.match(explain({ code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }), /Zertifikat/); });
+test('Kleinteile', () => { assert.equal(prom('a{b="c\\"d"} 1.5\n#x\nz 2')[0].l.b, 'c"d'); assert.match(explain(new HttpError(302, '')), /redirects/); assert.match(explain({ code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }), /certificate/); });
 test('Docker-Tor lässt nur das Nötige durch', () => {
   const i = 'a'.repeat(64), ok = (m: string, u: string, a = true) => allowed(m, u, a);
   for (const u of ['/containers/json?all=1', '/info', `/containers/${i}/stats?stream=false&one-shot=true`, `/containers/${i}/logs?stdout=1&stderr=1&tail=200`]) assert.ok(ok('GET', u, false), u);

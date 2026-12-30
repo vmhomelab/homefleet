@@ -43,16 +43,16 @@ export function createEngine(store: Store) {
       if (l?.ok === false) problems.push({ key: `conn:${c.id}`, sev: c.type === 'docker' || c.type === 'proxmox' ? 3 : 2, host: c.type === 'docker' ? c.name : undefined, src: PLUGINS[c.type].name, text: `${c.name}: ${l.error}` });
     }
     for (const o of store.hosts()) { const p = checks.get(o.id); add({ id: o.id, type: o.type as Host['type'], kind: o.kind || undefined, online: o.check ? (p ? p.ok : null) : null, own: true, on: o.on, info: '' }); const h = hosts.find((x) => low(x.id) === low(o.id))!; h.own = true; h.on ||= o.on; if (o.kind) h.kind = o.kind; }
-    const pi = conns.find((c) => c.type === 'pihole'); if (pi && !hosts.some((h) => h.kind === 'pi') && !hosts.some((h) => h.units?.some((u) => /pi-?hole/i.test(u.n)))) add({ id: pi.name, type: 'device', kind: 'pi', conn: pi.id, online: live.get(pi.id)?.ok ?? null, info: 'DNS-Filter' });
+    const pi = conns.find((c) => c.type === 'pihole'); if (pi && !hosts.some((h) => h.kind === 'pi') && !hosts.some((h) => h.units?.some((u) => /pi-?hole/i.test(u.n)))) add({ id: pi.name, type: 'device', kind: 'pi', conn: pi.id, online: live.get(pi.id)?.ok ?? null, info: 'DNS filters' });
     // Antwortet der Host selbst, fehlt nur der Kontakt zum Beszel-Agenten.
-    for (const p of problems) if (p.key.startsWith('bz:') && p.sev === 3 && hosts.some((h) => h.online && (low(h.id) === low(p.host || '') || short(h.id) === short(p.host || '')))) { p.sev = 2; p.text = `Beszel hat keinen Kontakt zu ${p.host}`; }
+    for (const p of problems) if (p.key.startsWith('bz:') && p.sev === 3 && hosts.some((h) => h.online && (low(h.id) === low(p.host || '') || short(h.id) === short(p.host || '')))) { p.sev = 2; p.text = `Beszel has no contact with ${p.host}`; }
     for (const h of hosts) {
       const m = metric.get(low(h.id)) || [...metric].find(([k]) => short(k) === short(h.id))?.[1], u = ups.get(low(h.id)) || [...ups].find(([k]) => short(k) === short(h.id))?.[1];
       if (m) { h.cpu = m.cpu ?? h.cpu; h.ram = m.ram ?? h.ram; h.disk = m.disk ?? h.disk; if (h.online === null && m.online !== undefined) h.online = m.online; if (!h.units?.length && h.type === 'docker' && m.units) h.units = m.units; if (!h.units?.length && h.type === 'storage' && m.disks) h.units = m.disks; }
       if (u) { h.ups = u.n; h.sec = u.sec; }
       if (h.type === 'docker') { const rig = hosts.find((x) => x.type === 'proxmox' && x.units?.some((q) => low(q.n) === low(h.id))); if (rig) { h.on = rig.id; const vm = rig.units!.find((q) => low(q.n) === low(h.id))!; if (!m) { h.cpu = vm.cpu ?? h.cpu; h.ram = vm.ram ?? h.ram; } } }
-      if (h.online === false && !problems.some((p) => p.sev === 3 && p.host && low(p.host) === low(h.id))) problems.push({ key: 'host:' + h.id, sev: 3, host: h.id, src: h.own ? 'Homefleet' : PLUGINS[store.conn(h.conn || 0)?.type || '']?.name || 'Homefleet', text: h.id + ' ist offline' });
-      if (h.online !== false && (h.disk ?? 0) >= 90) problems.push({ key: 'disk:' + h.id, sev: 2, host: h.id, src: 'Homefleet', text: `Speicher zu ${Math.round(h.disk!)} % belegt` });
+      if (h.online === false && !problems.some((p) => p.sev === 3 && p.host && low(p.host) === low(h.id))) problems.push({ key: 'host:' + h.id, sev: 3, host: h.id, src: h.own ? 'Homefleet' : PLUGINS[store.conn(h.conn || 0)?.type || '']?.name || 'Homefleet', text: h.id + ' is offline' });
+      if (h.online !== false && (h.disk ?? 0) >= 90) problems.push({ key: 'disk:' + h.id, sev: 2, host: h.id, src: 'Homefleet', text: `Storage ${Math.round(h.disk!)}% full` });
     }
     for (const p of problems) { p.since ??= since.get(p.key) ?? Date.now(); if (p.host) { const h = hosts.find((x) => low(x.id) === low(p.host!) || short(x.id) === short(p.host!)); if (h) p.host = h.id; } }
     problems.sort((a, b) => b.sev - a.sev || a.since! - b.since!);
@@ -63,7 +63,7 @@ export function createEngine(store: Store) {
   function track() {
     const { problems, conns } = assemble(), now = new Map(problems.map((p) => [p.key, p.text])); if (conns.some((c) => live.get(c.id)?.ok == null) && Date.now() - started < 60_000) return;
     for (const p of problems) if (!since.has(p.key)) { since.set(p.key, p.since!); if (!first && p.sev > 1) store.event(p.sev, p.text); }
-    for (const [k, t] of before) if (!now.has(k) && !/^(bk|ph|uc):/.test(k)) store.event(0, 'Behoben: ' + t);
+    for (const [k, t] of before) if (!now.has(k) && !/^(bk|ph|uc):/.test(k)) store.event(0, 'Resolved: ' + t);
     for (const k of since.keys()) if (!now.has(k)) since.delete(k); before = now; first = false; const j = JSON.stringify([...since]); if (j !== dirty) { dirty = j; store.set('since', j); }
   }
   function sampleAll() { const ts = Math.floor(Date.now() / 60_000) * 60_000; for (const h of assemble().hosts) if (h.online !== false && (h.cpu != null || h.ram != null || h.disk != null)) store.sample(ts, h.id, h.cpu ?? null, h.ram ?? null, h.disk ?? null); }
@@ -77,10 +77,10 @@ export function createEngine(store: Store) {
     status: () => store.conns().map(pub),
     async test(c: Conn) { const t = Date.now(); try { await PLUGINS[c.type].poll(c, {}); return { ok: true, ms: Date.now() - t }; } catch (e) { return { ok: false, error: explain(e) }; } },
     async act(id: number, name: string, target: string) {
-      const c = store.conn(id), p = c && PLUGINS[c.type]; if (!c || !p?.act || !c.enabled) throw new Error('Diese Verbindung gibt es nicht.'); if (!c.actions) throw new Error('Aktionen sind für diese Verbindung ausgeschaltet.');
-      const l = live.get(id) || fresh(); try { await p.act(c, l.mem, name, target); } catch (e) { throw new Error(explain(e)); } store.event(0, `Aktion „${name}“ über ${c.name}${target && target.length < 40 ? ': ' + target : ''}`); setTimeout(() => poll(id), 1200).unref();
+      const c = store.conn(id), p = c && PLUGINS[c.type]; if (!c || !p?.act || !c.enabled) throw new Error('This connection does not exist.'); if (!c.actions) throw new Error('Actions are turned off for this connection.');
+      const l = live.get(id) || fresh(); try { await p.act(c, l.mem, name, target); } catch (e) { throw new Error(explain(e)); } store.event(0, `Action “${name}” via ${c.name}${target && target.length < 40 ? ': ' + target : ''}`); setTimeout(() => poll(id), 1200).unref();
     },
-    async detail(id: number, what: string, target: string) { const c = store.conn(id), p = c && PLUGINS[c.type]; if (!c || !p?.detail || !c.enabled) throw new Error('Diese Verbindung gibt es nicht.'); try { return await p.detail(c, live.get(id)?.mem || {}, what, target); } catch (e) { throw new Error(explain(e)); } },
+    async detail(id: number, what: string, target: string) { const c = store.conn(id), p = c && PLUGINS[c.type]; if (!c || !p?.detail || !c.enabled) throw new Error('This connection does not exist.'); try { return await p.detail(c, live.get(id)?.mem || {}, what, target); } catch (e) { throw new Error(explain(e)); } },
     async scan() { await Promise.all([probes(), ...[...live.keys()].map(poll)]); track(); }
   };
 }

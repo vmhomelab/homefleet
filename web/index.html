@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Homefleet</title>
@@ -11,7 +11,7 @@
 <link rel="modulepreload" href="interior.js">
 <link rel="modulepreload" href="stations.js">
 </head>
-<body data-view="uebersicht" class="gate">
+<body data-view="overview" class="gate">
 <div id="stage">
   <canvas id="gl" aria-hidden="true"></canvas>
   <div class="tint"></div>
@@ -20,13 +20,13 @@
 </div>
 
 <header>
-  <a class="logo" href="#uebersicht" aria-label="Homefleet, zur Übersicht"><svg aria-hidden="true" viewBox="0 0 44 22"><path d="M22 20L2 6h12l8 7 8-7h12zM22 9l-6-5h12z"/></svg><span>Homefleet</span></a>
-  <nav aria-label="Hauptmenü"><a href="#uebersicht">Übersicht</a><a href="#dienste">Dienste</a><a href="#netzwerk">Netzwerk</a><a href="#assistent">Assistent</a><a href="#verwaltung">Verwaltung</a></nav>
+  <a class="logo" href="#overview" aria-label="Homefleet, to overview"><svg aria-hidden="true" viewBox="0 0 44 22"><path d="M22 20L2 6h12l8 7 8-7h12zM22 9l-6-5h12z"/></svg><span>Homefleet</span></a>
+  <nav aria-label="Main menu"><a href="#overview">Overview</a><a href="#services">Services</a><a href="#network">Network</a><a href="#assistant">Assistant</a><a href="#admin">Admin</a></nav>
   <div class="tools">
-    <button id="b-scan" title="Prüfung starten" aria-label="Prüfung starten"><svg viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M3 10h14"/></svg></button>
-    <button id="b-xray" title="Gitteransicht" aria-label="Gitteransicht" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M10 2l7 4v8l-7 4-7-4V6zM3 6l7 4 7-4M10 10v8"/></svg></button>
-    <button id="b-names" title="Namen einblenden" aria-label="Namen einblenden" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M3 4h7l7 7-6 6-8-8zM6.500 7.500v.01"/></svg></button>
-    <button id="b-home" title="Ansicht zurücksetzen" aria-label="Ansicht zurücksetzen"><svg viewBox="0 0 20 20"><path d="M4 4v5h5M4.500 9a6.300 6.300 0 1 1 .6 5"/></svg></button>
+    <button id="b-scan" title="Start check" aria-label="Start check"><svg viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M3 10h14"/></svg></button>
+    <button id="b-xray" title="X-ray view" aria-label="X-ray view" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M10 2l7 4v8l-7 4-7-4V6zM3 6l7 4 7-4M10 10v8"/></svg></button>
+    <button id="b-names" title="Show names" aria-label="Show names" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M3 4h7l7 7-6 6-8-8zM6.500 7.500v.01"/></svg></button>
+    <button id="b-home" title="Reset view" aria-label="Reset view"><svg viewBox="0 0 20 20"><path d="M4 4v5h5M4.500 9a6.300 6.300 0 1 1 .6 5"/></svg></button>
   </div>
 </header>
 
@@ -35,38 +35,38 @@
   <h1 id="head" aria-live="polite">Homelab</h1>
   <div class="side">
     <div id="dots" aria-hidden="true"></div>
-    <div><p id="sum"></p><button id="add">Host hinzufügen</button></div>
+    <div><p id="sum"></p><button id="add">Add host</button></div>
   </div>
-  <div class="zoom"><button id="z-in" aria-label="Näher heran">+</button><button id="z-out" aria-label="Weiter weg">−</button></div>
-  <div class="dials" aria-label="Auslastung">
+  <div class="zoom"><button id="z-in" aria-label="Zoom in">+</button><button id="z-out" aria-label="Zoom out">−</button></div>
+  <div class="dials" aria-label="Load">
     <div class="dial"><svg aria-hidden="true" viewBox="0 0 70 70"><circle cx="35" cy="35" r="32"/><circle cx="35" cy="35" r="23"/><circle class="v" id="d-cpu" cx="35" cy="35" r="32" pathLength="100"/></svg><b id="t-cpu"></b><span>CPU</span></div>
     <div class="dial"><svg aria-hidden="true" viewBox="0 0 70 70"><circle cx="35" cy="35" r="32"/><circle cx="35" cy="35" r="23"/><circle class="v" id="d-ram" cx="35" cy="35" r="32" pathLength="100"/></svg><b id="t-ram"></b><span>RAM</span></div>
   </div>
 
-  <section id="alarm" hidden aria-label="Störung">
+  <section id="alarm" hidden aria-label="Problem">
     <h2 id="a-t"></h2>
     <canvas id="core" aria-hidden="true"></canvas>
-    <div class="bar"><span>Meldende Dienste</span><b id="a-m"></b><i><u id="a-mu"></u></i></div>
+    <div class="bar"><span>Reporting services</span><b id="a-m"></b><i><u id="a-mu"></u></i></div>
     <p id="a-since"></p>
     <button id="a-go" class="go"></button>
-    <a href="#assistent" id="why">Ursache erklären</a>
+    <a href="#assistant" id="why">Explain the cause</a>
   </section>
 
   <div class="rails">
-    <div><span>Freier Speicher</span><b id="f-v">–</b><i><u id="f-u" style="width:0"></u></i></div>
-    <div><span id="p-l">Prüfung</span><b id="p-v">0 %</b><i><u id="p-u" style="width:0"></u></i></div>
+    <div><span>Free storage</span><b id="f-v">–</b><i><u id="f-u" style="width:0"></u></i></div>
+    <div><span id="p-l">Check</span><b id="p-v">0%</b><i><u id="p-u" style="width:0"></u></i></div>
     <div id="loads"></div>
   </div>
 
   <div class="deck">
-    <section id="unit" aria-live="polite"><div class="top"><h2 id="u-n"></h2><span id="u-s"></span></div><canvas id="mini" aria-hidden="true"></canvas><button id="u-go" class="pill">An Bord gehen</button><dl id="u-d"></dl></section>
-    <section id="tiles" aria-label="Dienste"></section>
+    <section id="unit" aria-live="polite"><div class="top"><h2 id="u-n"></h2><span id="u-s"></span></div><canvas id="mini" aria-hidden="true"></canvas><button id="u-go" class="pill">Go aboard</button><dl id="u-d"></dl></section>
+    <section id="tiles" aria-label="Services"></section>
     <section id="fleet" aria-label="Hosts"></section>
   </div>
 </main>
 
 <section id="panel" hidden></section>
-<aside id="drawer" hidden aria-label="Dienstdetails"></aside>
+<aside id="drawer" hidden aria-label="Service details"></aside>
 <p id="note" role="status"></p>
 <section id="gate" hidden></section>
 <div id="toast" role="status"></div>
