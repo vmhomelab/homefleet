@@ -3,7 +3,7 @@
 import * as T from './three.js';
 import { furnish, themeOf } from './interior.js';
 import { createGlobe } from './globe.js';
-import { createFerry, createTracker, createWorld, expect, finalPass, heat, hostFx } from './effects.js';
+import { createFerry, createTracker, createWorld, expect, finalPass, hostFx } from './effects.js';
 
 const W = 2.15, D = 2.6;
 const CYAN = new T.Color('#1fc4dc'), HOT = new T.Color('#ff7a24');
@@ -618,7 +618,7 @@ export function createScene(canvas, opt) {
     });
     su.uN.value = n; const ht = hotO && (!run || run.found) ? 1 : 0; su.uHot.value += (ht - su.uHot.value) * (S ? 1 : 1 - Math.exp(-dt * 4)); if (hotO) { su.uHP.value.set(hotO.x, hotO.z); glow.position.set(hotO.x + 1, 3.4, hotO.z + 1); } glow.intensity = su.uHot.value * 90;
     traffic(low); haul(low); ferry(S ? 9 : dt); signTick(time);
-    const shown = [...items.values()].filter((o) => !o.out && o.sp >= 1), put = shown.map((o) => ({ o, x: o.x, z: o.z })); world.tick({ time, H: px, x: HOME.x, z: HOME.z, span: clamp(HOME.r * 0.62, 26, 70), cx: HOME.x + Math.sin(AZ) * 40, cz: HOME.z + Math.cos(AZ) * 40, put, calm: S, low, light, rough: !!hotO || air.now.wind > 0.15 || air.now.rain > 0.3 || air.now.dark > 0.3, life: mood.life && !net, bad: opt.blocked?.() || 0, ice: mood.ice, fire: net ? 0 : mood.fire, cam, sky: 5.5 }, dt); if (q.aa) heat(out, S ? [] : shown, cam, time);
+    const shown = [...items.values()].filter((o) => !o.out && o.sp >= 1), put = shown.map((o) => ({ o, x: o.x, z: o.z })); world.tick({ time, H: px, x: HOME.x, z: HOME.z, span: clamp(HOME.r * 0.62, 26, 70), cx: HOME.x + Math.sin(AZ) * 40, cz: HOME.z + Math.cos(AZ) * 40, put, calm: S, low, light, rough: !!hotO || air.now.wind > 0.15 || air.now.rain > 0.3 || air.now.dark > 0.3, life: mood.life && !net, bad: opt.blocked?.() || 0, ice: mood.ice, fire: net ? 0 : mood.fire, cam, sky: 5.5 }, dt);
     lines.forEach((l) => { const u = l.o.material.uniforms, q = l.kind === 'need' ? (l.b.h.needs || []).some((n) => n.bad && n.id === l.a.h.id) : (l.a === hotO || l.b === hotO) && ht, mt = l.b.h.maint; u.tl.value = (q && l.kind !== 'need') || mt ? 0 : time; u.c.value.copy(q ? HOT : mt ? YELLOW : l.base); u.a.value = (l.b.sp < 1 ? 0 : 1) * (loc.h ? 0.35 : 0.8); });
     probes.forEach((p, i) => { const id = lead || list[(Math.floor(time / 7 + i * 0.5) * 2 + i) % Math.max(1, list.length)], o = items.get(loc.h || id); if (o && !(lead && list.indexOf(lead) % 2 !== i)) p.tgt.set(o.x, 1, o.z); p.aim.lerp(p.tgt, S ? 1 : 1 - Math.exp(-dt * (run ? 2.4 : 0.8))); const s = i ? 1 : -1; p.g.position.set(p.aim.x + rx[0] * s * 8 - fx[0] * 3, 10.5 + Math.sin(time * 0.9 + i * 2) * 0.3 - i, p.aim.z + rx[1] * s * 8 - fx[1] * 3); p.r2.rotation.z = time * 3; p.cone.position.copy(p.g.position); p.cone.lookAt(p.aim); p.cone.scale.set(1, 1, p.g.position.distanceTo(p.aim) * 1.12); const show = !loc.h && !net; p.g.visible = p.cone.visible = show; p.cone.material.uniforms.a.value = run ? 0.1 : 0.03; });
     inside.intensity = li ? li.intensity : 0; if (li) li.getWorldPosition(inside.position);

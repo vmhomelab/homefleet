@@ -340,7 +340,6 @@ The sea shows how your homelab is doing:
 | A boat carries a container to another host | A VM or container has moved, for example from `pve-01` to `pve-02` |
 | Dock and scaffolding | Updates are pending. Orange lamps mark security updates, and sparks fly while updates are being installed |
 | Smoke | CPU load above about 60 percent |
-| Shimmering air | Temperature above about 62 °C, as reported by Beszel or a Synology NAS |
 | A ship lies deep in the water | Its storage is filling up |
 | Seagulls and dolphins | All is calm: no outage and no storm |
 | Sharks bouncing off a net | Blocked DNS queries. The net belongs to the Pi-hole or AdGuard host |

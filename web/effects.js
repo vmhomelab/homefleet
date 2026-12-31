@@ -1,4 +1,4 @@
-// Leben auf dem Meer: Tiefgang, Rauch, Hitze, Werft, Jahreszeiten, Tiere und Umzüge. Übersicht und Wandbildschirm benutzen dieselben Bausteine.
+// Leben auf dem Meer: Tiefgang, Rauch, Werft, Jahreszeiten, Tiere und Umzüge. Übersicht und Wandbildschirm benutzen dieselben Bausteine.
 import * as T from './three.js';
 import { bake, box, cyl, shader, strut, swell, toss } from './scene.js';
 
@@ -65,24 +65,19 @@ function chain(o) {
 
 /** Einmal je Bild und Host. c: { time, H, calm, low, light, yard, lights } */
 export function hostFx(o, dt, c) {
-  const h = o.h, on = h.online !== false && !h.asleep, f = o.fx || (o.fx = { y0: o.y, a: 0, hot: 0 }), e = c.calm || f.new === undefined ? 1 : 1 - Math.exp(-dt * 0.7); f.new = 1;
+  const h = o.h, on = h.online !== false && !h.asleep, f = o.fx || (o.fx = { y0: o.y, a: 0 }), e = c.calm || f.new === undefined ? 1 : 1 - Math.exp(-dt * 0.7); f.new = 1;
   o.y += (f.y0 + deep(h) - o.y) * e; const lift = f.y0 - o.y; if (o.tape) o.tape.g.position.y = lift;
   // Rauch ab 60 % CPU, bei Bohrinseln an der Fackel
   f.a += ((on && !c.calm && h.cpu != null ? clamp((h.cpu - 58) / 34, 0, 1) : 0) - f.a) * e; if (f.a > 0.02 && !f.smoke) { f.smoke = smoke(); if (o.flame) f.smoke.position.copy(o.flame.position).y += 0.5; else if (h.type === 'docker') f.smoke.position.set(-0.7, 4.6, -o.hz + 1.1); else f.smoke.position.set(0, h.type === 'storage' ? 1.2 : o.top, h.type === 'storage' ? -o.hz + 0.9 : 0); o.g.add(f.smoke); }
   if (f.smoke) { f.smoke.visible = f.a > 0.02; const u = f.smoke.material.uniforms; u.t.value = c.time; u.px.value = c.H; u.uA.value = f.a; u.uL.value = 0.5 + 0.9 * c.light; }
-  f.hot += ((on && h.temp != null ? clamp((h.temp - 62) / 22, 0, 1) : 0) - f.hot) * e;
   // Werft: offene Updates; Funken, solange welche eingespielt werden
   const want = c.yard && on && (h.ups > 0 || h.fixing) ? (h.sec > 0 ? 2 : 1) : 0; if ((f.want || 0) !== want) { if (f.dock) toss(f.dock.g); f.dock = null; f.want = want; if (want) { f.dock = yard(o, want > 1); o.g.add(f.dock.g); } }
   if (f.dock) { if (h.type === 'docker') f.dock.g.position.y = lift; const s = h.fixing && !c.calm; if (s && !f.dock.sp) { f.dock.sp = sparks(); f.dock.g.add(f.dock.sp); } if (f.dock.sp) { const u = f.dock.sp.material.uniforms, i = Math.floor(c.time / 1.7), p = f.dock.at[i % f.dock.at.length], w = (c.time / 1.7) % 1; f.dock.sp.visible = !!s; f.dock.sp.position.set(p[0], p[1] - 0.4 - rnd(i) * 1.3, p[2] + (rnd(i + 9) - 0.5) * 2); u.t.value = c.time; u.px.value = c.H; u.uA.value = w < 0.72 ? 1 : 0; } }
   const li = c.lights && on; if (li && !f.chain) { f.chain = chain(o); o.g.add(f.chain); } if (f.chain) { f.chain.visible = !!li; const u = f.chain.bulbs.material.uniforms; u.t.value = c.calm ? 0 : c.time; u.px.value = c.H; u.uA.value = 1.15 - 0.45 * clamp((c.light - 0.7) / 0.6, 0, 1); }
 }
 
-// ---------- Hitze: Beim Ausgeben des Bildes flimmert die Luft über heißen Geräten.
-export const finalPass = (a, b) => shader({ uniforms: { a: { value: a }, b: { value: b }, hs: { value: [0, 1, 2, 3].map(() => new T.Vector4()) }, hn: { value: 0 }, t: { value: 0 }, asp: { value: 1 } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.0,1.0); }', fragmentShader: 'varying vec2 v; uniform sampler2D a,b; uniform vec4 hs[4]; uniform int hn; uniform float t,asp; void main(){ vec2 u=v; for(int i=0;i<4;i++){ if(i>=hn) break; vec4 h=hs[i]; vec2 d=(v-h.xy)*vec2(asp,1.0)/h.z; float f=h.w*exp(-dot(d,d)*1.3)*smoothstep(-1.2,-.1,d.y); vec2 q=d*vec2(7.0,5.0); u+=f*min(h.z,.16)*.03*vec2(sin(q.y*2.6-t*6.5+sin(q.x*1.7+t*1.3)*1.4),.6*cos(q.y*2.1-t*5.1+q.x*1.9))/vec2(asp,1.0); } gl_FragColor=vec4(texture2D(a,u).rgb+texture2D(b,u).rgb,1.0); }' });
-const hv = new T.Vector3();
-export function heat(m, objs, cam, time) {
-  const u = m.uniforms; let n = 0; const f = 1 / Math.tan(cam.fov * Math.PI / 360); for (const o of objs) { if (n > 3 || !(o.fx?.hot > 0.02) || !o.g.visible) continue; hv.set(0, o.top + 1.3, o.mz || 0).applyMatrix4(o.g.matrixWorld); const d = hv.distanceTo(cam.position); hv.project(cam); if (hv.z > 1) continue; u.hs.value[n++].set(hv.x * 0.5 + 0.5, hv.y * 0.5 + 0.5, Math.max(1.6, o.hx * 0.9) * f / d * 0.5, o.fx.hot); } u.hn.value = n; u.t.value = time; u.asp.value = cam.aspect;
-}
+// ---------- Ausgabe: Bild und Leuchten zusammenzählen
+export const finalPass = (a, b) => shader({ uniforms: { a: { value: a }, b: { value: b } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.0,1.0); }', fragmentShader: 'varying vec2 v; uniform sampler2D a,b; void main(){ gl_FragColor=vec4(texture2D(a,v).rgb+texture2D(b,v).rgb,1.0); }' });
 
 // ---------- Tiere
 const lathe = (r, L) => { const n = r.length - 1, g = new T.LatheGeometry(r.map((x, i) => new T.Vector2(x, (i / n - 0.5) * L)), 14); g.rotateX(Math.PI / 2); return g; };
