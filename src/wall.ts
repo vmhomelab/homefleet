@@ -15,7 +15,7 @@ export function wallState(s: ReturnType<Engine['state']>) {
   return {
     at: s.at, look: s.look, hush: s.hush, watt: s.watt, svc,
     geo: s.geo && { home: s.geo.home, places: s.geo.places.map((p) => ({ name: p.name, lat: p.lat, lon: p.lon, n: p.l.length, on: p.l.some((x) => x.on) })) },
-    hosts: s.hosts.map((h) => ({ ...pick(h, ['id', 'type', 'kind', 'conn', 'dev', 'online', 'cpu', 'ram', 'disk', 'on', 'ups', 'sec', 'own', 'off', 'full', 'net', 'asleep', 'watt', 'bk', 'saving', 'needs']), maint: h.maint ? { until: h.maint.until } : undefined, units: (h.units || []).slice(0, 60).map((u) => pick(u, ['n', 'k', 'st', 'cpu', 'ram', 'fill', 'bad', 'bk'])) })),
+    hosts: s.hosts.map((h) => ({ ...pick(h, ['id', 'type', 'kind', 'conn', 'dev', 'online', 'cpu', 'ram', 'disk', 'on', 'ups', 'sec', 'own', 'off', 'full', 'net', 'asleep', 'watt', 'bk', 'saving', 'needs', 'temp', 'fixing']), maint: h.maint ? { until: h.maint.until } : undefined, units: (h.units || []).slice(0, 60).map((u) => pick(u, ['n', 'k', 'st', 'cpu', 'ram', 'fill', 'bad', 'bk'])) })),
     // Verbindungsfehler können Adressen nennen, deshalb steht hier nur, welcher Dienst fehlt.
     problems: s.problems.map((p) => ({ ...pick(p, ['key', 'sev', 'host', 'src', 'since']), hits: p.hits?.length, text: p.key.startsWith('conn:') ? `No connection to ${s.svc.find((v) => 'conn:' + v.id === p.key)?.name || p.src}` : p.text, ack: !!p.ack })),
     // Notlicht: Eine USV läuft auf Akku

@@ -81,8 +81,8 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
     for (const p of problems) if (p.key.startsWith('bz:') && p.sev === 3 && hosts.some((h) => h.online && (low(h.id) === low(p.host || '') || short(h.id) === short(p.host || '')))) { p.sev = 2; p.text = `Beszel has no contact with ${p.host}`; }
     for (const h of hosts) {
       const m = metric.get(low(h.id)) || [...metric].find(([k]) => short(k) === short(h.id))?.[1], u = ups.get(low(h.id)) || [...ups].find(([k]) => short(k) === short(h.id))?.[1];
-      if (m) { h.cpu = m.cpu ?? h.cpu; h.ram = m.ram ?? h.ram; h.disk = m.disk ?? h.disk; h.net ??= m.net; if (h.online === null && m.online !== undefined) h.online = m.online; if (!h.units?.length && h.type === 'docker' && m.units) h.units = m.units; if (!h.units?.length && h.type === 'storage' && m.disks) h.units = m.disks; }
-      if (u) { h.ups = u.n; h.sec = u.sec; }
+      if (m) { h.cpu = m.cpu ?? h.cpu; h.ram = m.ram ?? h.ram; h.disk = m.disk ?? h.disk; h.net ??= m.net; h.temp ??= m.temp; if (h.online === null && m.online !== undefined) h.online = m.online; if (!h.units?.length && h.type === 'docker' && m.units) h.units = m.units; if (!h.units?.length && h.type === 'storage' && m.disks) h.units = m.disks; }
+      if (u) { h.ups = u.n; h.sec = u.sec; if ((fixing.get(low(h.id)) || 0) > Date.now()) h.fixing = true; }
       if (h.type === 'docker') { const rig = hosts.find((x) => x.type === 'proxmox' && x.units?.some((q) => low(q.n) === low(h.id))); if (rig) { h.on = rig.id; const vm = rig.units!.find((q) => low(q.n) === low(h.id))!; if (!m) { h.cpu = vm.cpu ?? h.cpu; h.ram = vm.ram ?? h.ram; } h.net ??= vm.net; } }
       if (h.asleep) muted.add('host:' + h.id); else if (h.online === false && !problems.some((p) => p.sev === 3 && p.host && low(p.host) === low(h.id))) problems.push({ key: 'host:' + h.id, sev: 3, host: h.id, src: h.own ? 'Homefleet' : PLUGINS[store.conn(h.conn || 0)?.type || '']?.name || 'Homefleet', text: h.id + ' is offline' });
       if (h.online !== false) {
@@ -106,13 +106,21 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
     problems.sort((a, b) => +!!a.ack - +!!b.ack || b.sev - a.sev || a.since! - b.since!);
     return { conns, hosts, problems, muted, units, known, watts };
   }
+  // Sinkt die Zahl offener Updates, werden gerade welche eingespielt. Läuft etwas plötzlich woanders, ist es umgezogen.
+  const fixing = new Map<string, number>(), upsWas = new Map<string, number>(), homeOf = new Map<string, string>();
+  function changes(hosts: Host[], units: Map<string, Unit[]>) {
+    for (const h of hosts) { const k = low(h.id), n = h.ups, o = upsWas.get(k); if (n === undefined) continue; if (o !== undefined && n < o) { if (!((fixing.get(k) || 0) > Date.now())) store.event(0, n ? `Updates are being installed on ${h.id}` : `${h.id} is up to date`); fixing.set(k, Date.now() + 10 * 60_000); } upsWas.set(k, n); }
+    const at = new Map<string, string[]>(); for (const h of hosts) for (const u of units.get(h.id) || []) if (u.k !== 'disk') { const k = u.k + '\n' + u.n; at.set(k, [...(at.get(k) || []), h.id]); }
+    for (const [k, l] of at) { if (l.length !== 1) continue; const o = homeOf.get(k); if (o && o !== l[0] && hosts.some((h) => h.id === o && h.online !== false)) store.event(0, `${k.split('\n')[1]} moved from ${o} to ${l[0]}`); homeOf.set(k, l[0]); }
+  }
   // Archiv für die Zeitreise: alle fünf Minuten ein Bild, bei neuen oder gelösten Ausfällen sofort
   let snapAt = 0, snapK = ''; function archive(k = snapK) { if (first || (k === snapK && Date.now() - snapAt < 295_000) || Date.now() - snapAt < (wait.minute ?? 60_000) / 2) return; snapK = k; snapAt = Date.now(); store.snap(snapAt, freeze(state())); }
   let before = new Map<string, string>(), dirty = '';
   /** Merkt sich, seit wann etwas gestört ist, und schreibt das Logbuch. */
   function track() { if (stopped) return;
     for (const [k, u] of maint) if (u && u <= Date.now()) endMaint(k, 'Maintenance is over: ');
-    const { problems, conns, muted } = assemble(), now = new Map(problems.map((p) => [p.key, p.text])); if (conns.some((c) => live.get(c.id)?.ok == null) && Date.now() - started < 60_000) return;
+    const { problems, conns, muted, hosts, units } = assemble(), now = new Map(problems.map((p) => [p.key, p.text])); if (conns.some((c) => live.get(c.id)?.ok == null) && Date.now() - started < 60_000) return;
+    changes(hosts, units);
     for (const p of problems) if (!since.has(p.key)) { since.set(p.key, p.since!); if (!first && p.sev > 1) store.event(p.sev, p.text); }
     for (const [k, t] of before) if (!now.has(k) && !muted.has(k) && !/^(bk|ph|uc):/.test(k)) store.event(0, 'Resolved: ' + t);
     for (const k of since.keys()) if (!now.has(k)) since.delete(k); before = now; first = false; const j = JSON.stringify([...since]); if (j !== dirty) { dirty = j; store.set('since', j); }
@@ -141,7 +149,7 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
   const timers = [setInterval(() => probes().then(track), 30_000), setInterval(track, 15_000), setInterval(sampleAll, 60_000), setInterval(() => store.tidy(), 6 * 36e5)]; timers.forEach((t) => t.unref()); probes(); sync();
 
   const pub = (c: Conn) => { const l = live.get(c.id); return { id: c.id, type: c.type, name: c.name, ok: l ? l.ok : null, error: l?.error || '', at: l?.at || 0, ms: l?.ms || 0, can: c.actions && !!PLUGINS[c.type].acts, enabled: c.enabled, url: c.url.startsWith('unix:') ? '' : c.url }; };
-  const look = () => ({ time: true, storm: true, boats: true, sound: false, ...JSON.parse(store.get('look') || '{}') }) as { time: boolean; storm: boolean; boats: boolean; sound: boolean };
+  const look = () => ({ time: true, storm: true, boats: true, life: true, yard: true, season: true, sound: false, ...JSON.parse(store.get('look') || '{}') }) as { time: boolean; storm: boolean; boats: boolean; life: boolean; yard: boolean; season: boolean; sound: boolean };
   // Orte auf der Weltkugel: nur Länder, keine Adressen
   function places(conns: Conn[]) {
     if (!fleet.geo.on) return null; const by = new Map<string, { cc: string; name: string; lat: number; lon: number; l: { n: string; k: string; on: boolean }[] }>(); let auto = '';
@@ -156,7 +164,7 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
     return { k: hk(h.id), title: h.id, parts, noun: ({ docker: 'Containers', proxmox: 'VMs and CTs', storage: 'Disks' } as any)[h.type] || '', items: a.units.get(h.id)!.filter((u) => !n.has(u.n) && n.add(u.n)).map((u) => ({ id: u.n, n: u.n })), ranges: parts.some(([k]) => k === 'hist') ? RANGES.host : [] };
   }
   return {
-    sync, restart, poll, notify, look,
+    sync, restart, poll, notify, look, changes,
     /** Grenzwerte und Wartung eines Hosts, ohne Namen die Vorgabe für alle */
     limits(host: string) { return { base: { ...BASE, ...limits.get('') }, own: host ? limits.get(hk(host)) || {} : {} }; },
     setLimits(host: string, b: any) { const v = readLimits(b), k = host ? hk(host) : ''; if (host && !assemble().hosts.some((h) => low(h.id) === low(host))) throw new Error('This host does not exist.'); if (Object.keys(v).length) limits.set(k, v); else limits.delete(k); store.set('limits', JSON.stringify([...limits])); track(); },
@@ -165,7 +173,7 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
       const k = c ? 'c:' + c.id : low(h!.id), n = c ? c.name : h!.id; names.set(k, n); if (hours < 0) { if (maint.has(k)) endMaint(k, 'Maintenance ended: '); } else { maint.set(k, hours ? Date.now() + hours * 36e5 : 0); saveMaint(); store.event(0, 'Maintenance started: ' + n); } track();
     },
     /** Aussehen des Meeres, gilt für Übersicht und Wandbildschirm */
-    setLook(b: any) { const v = look(); for (const k of ['time', 'storm', 'boats', 'sound'] as const) if (typeof b[k] === 'boolean') v[k] = b[k]; store.set('look', JSON.stringify(v)); },
+    setLook(b: any) { const v = look(); for (const k of ['time', 'storm', 'boats', 'life', 'yard', 'season', 'sound'] as const) if (typeof b[k] === 'boolean') v[k] = b[k]; store.set('look', JSON.stringify(v)); },
     foresee, sample: sampleAll, week,
     /** Einstellungen der Flotte und woraus sich dabei wählen lässt */
     fleet() {

@@ -14,7 +14,7 @@ const KEEP: Record<string, Record<string, string[] | true>> = {
 /** Verkleinert ein Gesamtbild für das Archiv. */
 export function freeze(s: State): Buffer {
   const v = {
-    at: s.at, hosts: s.hosts.map((h) => ({ ...pick(h, ['id', 'type', 'kind', 'conn', 'dev', 'online', 'cpu', 'ram', 'disk', 'info', 'on', 'ups', 'sec', 'own', 'off', 'full', 'maint', 'net', 'facts', 'asleep', 'watt', 'bk', 'saving', 'needs']), units: (h.units || []).slice(0, 100).map((u) => pick(u, ['n', 'k', 'st', 'cpu', 'ram', 'fill', 'bad', 'img', 'bk'])) })),
+    at: s.at, hosts: s.hosts.map((h) => ({ ...pick(h, ['id', 'type', 'kind', 'conn', 'dev', 'online', 'cpu', 'ram', 'disk', 'info', 'on', 'ups', 'sec', 'own', 'off', 'full', 'maint', 'net', 'facts', 'asleep', 'watt', 'bk', 'saving', 'needs', 'temp', 'fixing']), units: (h.units || []).slice(0, 100).map((u) => pick(u, ['n', 'k', 'st', 'cpu', 'ram', 'fill', 'bad', 'img', 'bk'])) })),
     problems: s.problems.map((p) => pick(p, ['key', 'sev', 'host', 'src', 'text', 'since', 'ack', 'hits'])),
     svc: s.svc.map((x) => { const d: any = x.data, k = KEEP[x.type]; return { ...pick(x, ['id', 'type', 'name', 'ok', 'at', 'off', 'maint']), data: d && k ? Object.fromEntries(Object.entries(k).filter(([n]) => d[n] !== undefined).map(([n, f]) => [n, f === true ? d[n] : d[n].map((o: any) => pick(o, f))])) : null }; })
   };

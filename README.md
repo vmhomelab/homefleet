@@ -316,7 +316,24 @@ The main account `admin` signs in without a name. Changing or removing an accoun
 
 ## Sky and sea
 
-Under **Admin → Display** you turn the time of day, the storm during outages and the boats on or off. Without Home Assistant, the position of the sun is estimated from the time zone of the browser. Boats need traffic values, which come from Docker, Proxmox, Beszel and UniFi.
+The sea shows how your homelab is doing:
+
+| What you see | What it means |
+| --- | --- |
+| A boat carries a container to another host | A VM or container has moved, for example from `pve-01` to `pve-02` |
+| Dock and scaffolding | Updates are pending. Orange lamps mark security updates, and sparks fly while updates are being installed |
+| Smoke | CPU load above about 60 percent |
+| Shimmering air | Temperature above about 62 °C, as reported by Beszel or a Synology NAS |
+| A ship lies deep in the water | Its storage is filling up |
+| Seagulls and dolphins | All is calm: no outage and no storm |
+| Sharks bouncing off a net | Blocked DNS queries. The net belongs to the Pi-hole or AdGuard host |
+| Snow, ice floes, string lights, fireworks | Winter, December and New Year's Eve. South of the equator, winter is from June to August |
+
+Under **Admin → Display** you turn the time of day, the storm during outages, the boats, the animals, the shipyard and the seasons on or off. Homefleet recognizes an update in progress by the falling number of pending updates. Without Home Assistant, the position of the sun is estimated from the time zone of the browser. Boats need traffic values, which come from Docker, Proxmox, Beszel and UniFi.
+
+### Fly around the fleet
+
+The camera button at the top right starts a flight past your hosts. **Record video** also saves it on your device, as MP4 or WebM depending on the browser. The video shows only the sea, without readings or menus, but the names on containers and VMs are visible. The button is hidden if your system asks for reduced motion.
 
 ## Wall display
 

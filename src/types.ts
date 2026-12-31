@@ -19,10 +19,12 @@ export type Host = {
   asleep?: boolean; wake?: boolean; waking?: boolean;
   /** Leistung in Watt, Stand der Sicherungen an Bord und wohin gerade gesichert wird ('' = unbekannt) */
   watt?: number; bk?: 'ok' | 'old' | 'none'; saving?: string;
+  /** Temperatur in °C; fixing: gerade werden Updates eingespielt */
+  temp?: number; fixing?: boolean;
   /** Hosts, auf die dieser angewiesen ist */
   needs?: { id: string; bad: boolean }[];
 };
-export type Metric = { cpu?: number; ram?: number; disk?: number; online?: boolean; info?: string; units?: Unit[]; disks?: Unit[]; net?: Net };
+export type Metric = { cpu?: number; ram?: number; disk?: number; temp?: number; online?: boolean; info?: string; units?: Unit[]; disks?: Unit[]; net?: Net };
 export type Problem = { key: string; sev: 1 | 2 | 3; text: string; host?: string; src: string; since?: number; ack?: { at: number; until: number; maint?: string; /** Ursache: der ausgefallene oder schlafende Knoten, an dem es hängt */ cause?: string; asleep?: boolean }; /** hängt daran */ hits?: string[] };
 /** Was ein Plugin nach jeder Abfrage liefert. */
 export type Result = {

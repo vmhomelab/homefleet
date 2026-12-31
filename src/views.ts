@@ -32,7 +32,7 @@ export const NOUN: Record<string, string> = { printbuddy: 'Printers', patchhaven
 export function hostParts(h: Host): Pair[] {
   const chart: Pair[] = [['hist', 'History']], ups: Pair[] = h.ups != null ? [['ups', 'Pending updates']] : [];
   if (h.kind === 'printer' && h.conn) return [['progress', 'Progress'], ['nozzle', 'Nozzle temperature'], ['bed', 'Bed temperature']];
-  return [['cpu', 'CPU'], ['ram', 'RAM'], ...(h.type === 'network' ? [['ports', 'Ports'] as Pair] : [['disk', 'Storage'] as Pair]), ...ups, ...chart, ...(h.units?.length ? [['units', { docker: 'Container list', proxmox: 'List of VMs and CTs', storage: 'Disk list' }[h.type as string] || 'Contents'] as Pair] : [])];
+  return [['cpu', 'CPU'], ['ram', 'RAM'], ...(h.type === 'network' ? [['ports', 'Ports'] as Pair] : [['disk', 'Storage'] as Pair]), ...(h.temp != null ? [['temp', 'Temperature'] as Pair] : []), ...ups, ...chart, ...(h.units?.length ? [['units', { docker: 'Container list', proxmox: 'List of VMs and CTs', storage: 'Disk list' }[h.type as string] || 'Contents'] as Pair] : [])];
 }
 
 /** PRTG liefert alle Sensoren in einer Liste. Die Ansicht entsteht erst nach der Auswahl der Gruppen. */
@@ -65,7 +65,7 @@ export function hideUnits(h: Host, problems: Problem[], v: View) {
 }
 /** Für die Anzeige: ausgeblendete Werte verlassen den Server gar nicht erst. Gemessen und gewarnt wird weiter. */
 export function trimHost(h: Host, v: View): Host {
-  if (!v.off.length && !v.range) return h; const full = v.off.includes('disk') ? undefined : h.full; const off = new Set(v.off), o: Host = { ...h, full, off: v.off, range: v.range }; for (const k of ['cpu', 'ram', 'disk'] as const) if (off.has(k)) o[k] = null; if (off.has('ups')) { delete o.ups; delete o.sec; }
+  if (!v.off.length && !v.range) return h; const full = v.off.includes('disk') ? undefined : h.full; const off = new Set(v.off), o: Host = { ...h, full, off: v.off, range: v.range }; for (const k of ['cpu', 'ram', 'disk'] as const) if (off.has(k)) o[k] = null; if (off.has('ups')) { delete o.ups; delete o.sec; delete o.fixing; } if (off.has('temp')) delete o.temp;
   o.facts = h.facts?.filter(([k]) => !off.has(k.toLowerCase())); return o;
 }
 /** Prüft Eingaben. Fehlende Felder bleiben, wie sie waren; Ausgeblendetes, das gerade nicht gemeldet wird, bleibt ausgeblendet. */

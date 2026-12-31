@@ -3,6 +3,7 @@
 import * as T from './three.js';
 import { furnish, themeOf } from './interior.js';
 import { createGlobe } from './globe.js';
+import { createFerry, createTracker, createWorld, expect, finalPass, heat, hostFx } from './effects.js';
 
 const W = 2.15, D = 2.6;
 const CYAN = new T.Color('#1fc4dc'), HOT = new T.Color('#ff7a24');
@@ -98,7 +99,9 @@ function gridMat() {
 }
 
 // ---------- Bausteine der Flotte
-const paint = (c, r = 0.62, m = 0.35) => new T.MeshStandardMaterial({ color: c, roughness: r, metalness: m });
+// Im Winter liegt auf allem, was nach oben zeigt, Schnee. Ein Wert steuert ihn für alle Farben.
+export const SNOW = { value: 0 }; const snowy = (s) => { s.uniforms.uSnow = SNOW; s.fragmentShader = s.fragmentShader.replace('#include <common>', 'uniform float uSnow;\n#include <common>').replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nif(uSnow>0.0){ float sn=uSnow*smoothstep(.62,.95,dot(normal,(viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.66,.75,.82),sn); metalnessFactor*=1.0-sn; roughnessFactor=mix(roughnessFactor,.9,sn); }'); };
+const paint = (c, r = 0.62, m = 0.35) => { const x = new T.MeshStandardMaterial({ color: c, roughness: r, metalness: m }); x.onBeforeCompile = snowy; return x; };
 const HULL = paint('#1c262b', 0.55, 0.5), DECK = paint('#2b373d'), WHITE = paint('#a9b6ba', 0.55, 0.2), RUST = paint('#7a3f2c'), OFF = paint('#20282c', 0.85, 0.1);
 const CARGO = ['#4a7280', '#7d8f94', '#3d5a66', '#8a8462', '#56786f', '#5c6a78', '#93705a'].map((c) => paint(c));
 const VMC = paint('#6d7d84', 0.45, 0.5), WIN = new T.MeshBasicMaterial({ color: '#cfd58a' }), BLUE = new T.MeshBasicMaterial({ color: '#7fe6ee' });
@@ -200,6 +203,8 @@ function build(h) {
     st.add(new T.Mesh(hullGeo(L, B, 1.9, 2.9), HULL)); const s2 = new T.Mesh(hullGeo(L + 0.06, B + 0.05, 0.12, 2.93), RUST); s2.position.y = -0.95; st.add(s2); const dk = new T.Mesh(hullGeo(L - 0.25, B - 0.25, 0.05, 2.8), DECK); dk.position.y = 0.06; st.add(dk);
     rail(-1.76, z0 + 0.4, L / 2 - 2.8, 0.05); rail(1.76, z0 + 0.4, L / 2 - 2.8, 0.05);
     for (let i = 0; i <= bays; i++) st.add(box(3.3, 0.16, 0.07, mid, 0, 0.12, c0 + i * P - 0.02, 0));
+    // Ladelinie und Tiefgangsmarken: Je voller der Speicher, desto weniger davon ist zu sehen.
+    for (const x of [-1, 1]) { st.add(box(0.03, 0.05, L * 0.56, WHITE, x * 1.86, -0.42, z0 + L * 0.34, 0)); for (let i = 0; i < 6; i++) st.add(box(0.03, 0.045, i % 2 ? 0.22 : 0.42, WHITE, x * 1.86, -0.24 - i * 0.17, z0 + L * 0.66, 0)); }
     // Brücke am Heck
     st.add(box(3.1, 1.5, 1.7, WHITE, 0, 0.8, z0 + 1.5), box(2.8, 1.2, 1.4, WHITE, 0, 2.1, z0 + 1.45), box(3.7, 0.75, 1.05, WHITE, 0, 3.05, z0 + 1.6), box(3.85, 0.08, 1.25, mid, 0, 3.47, z0 + 1.6));
     st.add(box(3.5, 0.3, 0.05, WIN, 0, 3.12, z0 + 2.12, 0)); [-1, 1].forEach((x) => { st.add(box(0.05, 0.3, 0.8, WIN, x * 1.86, 3.12, z0 + 1.6, 0)); for (let y = 0; y < 3; y++) for (let k = 0; k < 4; k++) st.add(box(0.04, 0.14, 0.16, (k + y * 3 + (x > 0 ? 1 : 0)) % 4 ? WIN : dark, x * (y < 1 ? 1.56 : 1.41), 0.9 + y * 0.6, z0 + 1 + k * 0.32, 0)); });
@@ -256,7 +261,7 @@ function pack(o, on) {
   }
   if (o.pack) o.pack.visible = on; if (o.packed !== on) { o.packed = on; o.units.forEach((c) => (on ? c.shut.removeFromParent() : c.g.add(c.shut))); }
 }
-function toss(g, keep) { g.userData.units?.forEach((c) => { if (!c.shut.parent) c.g.add(c.shut); }); if (keep) { g.children.forEach((q) => q.geometry.dispose()); g.removeFromParent(); return; } g.traverse((q) => { if (q.isMesh || q.isLineSegments) { if (!Object.values(cache).includes(q.geometry)) q.geometry.dispose(); if (q.material.isShaderMaterial || q.material.userData.own) { q.material.map?.dispose(); q.material.dispose(); } } }); g.removeFromParent(); }
+function toss(g, keep) { g.userData.units?.forEach((c) => { if (!c.shut.parent) c.g.add(c.shut); }); if (keep) { g.children.forEach((q) => q.geometry.dispose()); g.removeFromParent(); return; } g.traverse((q) => { if (q.isMesh || q.isLineSegments || q.isPoints) { if (!q.geometry.userData.keep && !Object.values(cache).includes(q.geometry)) q.geometry.dispose(); if (q.material.isShaderMaterial || q.material.userData.own) { q.material.map?.dispose(); q.material.dispose(); } } }); g.removeFromParent(); }
 
 // Liegeplätze: u nach rechts, v zum Betrachter hin
 const SLOT = [[-11, 9], [10, 11], [-17, -9], [14, -10], [0, -3], [-5, -21], [3, -14], [-8, -7], [8, 1], [-1, 10], [-28, 2], [27, 1], [-1, 24], [31, -14], [-34, -14], [16, -26], [-20, -28], [2, 24], [38, 6], [-38, 14], [34, -28], [-38, -24]];
@@ -308,10 +313,10 @@ export const makeSea = (uS, uD, fogC) => shader({
         float f=1.0-exp(-pow(D*uDen,2.0)); gl_FragColor=vec4(mix(col*uDim,fog*(1.0+left*1.6*(1.0-smoothstep(1.0,2.6,D*uDen))),f),1.0); }`
   });
 
-export { build, pack, shader, toss };
+export { bake, box, build, cyl, hullGeo, pack, shader, strut, toss };
 
 // ---------- Wetter und Notlicht. Das Wetter kommt aus Home Assistant, das Notlicht geht an, wenn eine USV auf Akku läuft.
-const SKY = { rainy: { rain: 0.55, haze: 0.35, dim: 0.2 }, pouring: { rain: 1, haze: 0.55, dim: 0.35, wind: 0.3 }, 'lightning-rainy': { rain: 0.9, haze: 0.5, dim: 0.4, wind: 0.4, bolt: 1 }, lightning: { haze: 0.3, dim: 0.35, wind: 0.3, bolt: 1 }, hail: { rain: 0.8, haze: 0.4, dim: 0.25 }, snowy: { snow: 0.9, haze: 0.45, dim: 0.05 }, 'snowy-rainy': { snow: 0.45, rain: 0.35, haze: 0.45, dim: 0.15 }, fog: { haze: 1.2 }, cloudy: { haze: 0.12, dim: 0.12 }, windy: { wind: 0.45 }, 'windy-variant': { wind: 0.45, haze: 0.12, dim: 0.1 } }, KEYS = ['rain', 'snow', 'haze', 'dim', 'wind', 'dark'];
+const SKY = { rainy: { rain: 0.55, haze: 0.35, dim: 0.2 }, pouring: { rain: 1, haze: 0.55, dim: 0.35, wind: 0.3 }, 'lightning-rainy': { rain: 0.9, haze: 0.5, dim: 0.4, wind: 0.4, bolt: 1 }, lightning: { haze: 0.3, dim: 0.35, wind: 0.3, bolt: 1 }, hail: { rain: 0.8, haze: 0.4, dim: 0.25 }, flurry: { snow: 0.28 }, snowy: { snow: 0.9, haze: 0.45, dim: 0.05 }, 'snowy-rainy': { snow: 0.45, rain: 0.35, haze: 0.45, dim: 0.15 }, fog: { haze: 1.2 }, cloudy: { haze: 0.12, dim: 0.12 }, windy: { wind: 0.45 }, 'windy-variant': { wind: 0.45, haze: 0.12, dim: 0.1 } }, KEYS = ['rain', 'snow', 'haze', 'dim', 'wind', 'dark'];
 // Tageszeit: Farben je Sonnenhöhe in Grad. sky färbt Himmel und Dunst, deep und up das Wasser, key das Hauptlicht.
 const HOURS = [[-14, '#0a1a24', 0.62, '#9db9dc', '#05121a', '#223f4c'], [-5, '#1b2f3d', 0.8, '#c3a99c', '#0a1c26', '#3a5763'], [1, '#4f403f', 0.95, '#ffab70', '#10232b', '#8a6f64'], [9, '#2f4f60', 1.08, '#ffdcb4', '#10323f', '#6d8f98'], [30, '#2f6275', 1.2, '#fff3df', '#0f3a4a', '#6d98a5']].map(([el, sky, light, key, deep, up]) => ({ el, light, sky: new T.Color(sky), key: new T.Color(key), deep: new T.Color(deep), up: new T.Color(up) }));
 /** Sonnenstand aus Datum und Uhrzeit. Der Ort ist unbekannt: Die Länge folgt aus der Zeitzone, die Breite ist angenommen. */
@@ -382,7 +387,7 @@ export const signTick = (time) => { PENNANT.uniforms.t.value = time; };
 // ---------- Schlafender Host: Alle festen Teile bekommen dunkle Farben, Fenster und Lampen gehen aus.
 const NIGHT = paint('#10171a', 0.8, 0.2), GONE = new T.MeshBasicMaterial({ color: '#0a1013' });
 export function sleeper(o, on) {
-  if (!!o.dark === on) return; o.dark = on; const own = new Set([...o.units.map((c) => c.g), ...(o.picks || []), o.edge, o.body?.s, o.pack, o.tape?.g, o.badge]);
+  if (!!o.dark === on) return; o.dark = on; const own = new Set([...o.units.map((c) => c.g), ...(o.picks || []), o.edge, o.body?.s, o.pack, o.tape?.g, o.badge, o.fx?.dock?.g, o.fx?.chain]);
   const walk = (q) => { if (own.has(q)) return; if (q.isMesh && !q.material.isShaderMaterial) { if (on) { q.userData.day = q.material; q.material = q.material.isMeshBasicMaterial ? GONE : NIGHT; } else if (q.userData.day) { q.material = q.userData.day; delete q.userData.day; } } else if (q.isMesh) q.visible = !on; q.children.forEach(walk); }; o.g.children.forEach(walk);
 }
 
@@ -431,6 +436,7 @@ export function createScene(canvas, opt) {
   const uS = Array.from({ length: MAX }, () => new T.Vector4()), uD = Array.from({ length: MAX }, () => new T.Vector4()), sea = makeSea(uS, uD, fogC), STREAM = [Math.sin(TURN.docker), Math.cos(TURN.docker)];
   const air = atmosphere(scene, sea, fogC, [hemi, key, fill]), water = seaMesh(sea, 450), flat = new T.PlaneGeometry(900, 900), wavy = water.geometry; scene.add(water); let off = 0, sail = 0, boatsOn = true, routes = []; const boats = createBoats(scene);
 
+  const world = createWorld(scene, sea), moved = createTracker(), ferries = [], rides = []; let mood = {}, trip = null;
   const items = new Map(); let lines = [], list = [];
   const HOME = { az: AZ, el: 0.52, r: 60, x: 0, y: 0, z: 0 }, view = { ...HOME }, goal = { ...HOME }; let fly = null, loc = { h: '', u: '' }, w = 2, h = 2, narrow = false;
   // Die Weltkugel steht weit hinter der Flotte über dem Wasser. Sie entsteht erst beim ersten Besuch.
@@ -443,14 +449,16 @@ export function createScene(canvas, opt) {
     const u = (a + b) / 2, v = (c + d) / 2 + 1; HOME.x = u * rx[0] + v * fx[0]; HOME.z = u * rx[1] + v * fx[1]; HOME.y = 1; HOME.r = clamp(Math.max((b - a + 9) / (0.573 * clamp(w / h, 1.15, 2)), (d - c) * 1.05 + 30), 40, 130);
   }
   openUp.units = (n) => items.get(n)?.h.units;
-  function setHosts(hs, spawn) {
+  function setHosts(hs, spawn, quiet) {
+    const trek = moved(hs, quiet || still.matches);
     const keep = new Set(hs.map((x) => x.id)); items.forEach((o, id) => { if (!keep.has(id) && !o.out) { o.out = 0.001; if (still.matches) { toss(o.g); items.delete(id); } } });
     hs.slice(0, 20).forEach((x, i) => {
       const sig = JSON.stringify([x.type, x.kind, (x.units || []).map((u) => [u.n, u.k])]); let o = items.get(x.id); if (o && o.sig === sig && !o.out) { o.h = x; o.units.forEach((q, j) => { q.u = x.units[j]; }); return; }
       const old = o ? o.slot : -1, had = o && !o.out && o.h.type === x.type && o.h.online !== false && o.units.length ? new Set(o.units.map((c) => c.u.n)) : null; if (o) { toss(o.g); items.delete(x.id); }
       o = build(x); const t = taken(); o.slot = old >= 0 && !t.has(old) ? old : x.slot != null && !t.has(x.slot) ? x.slot : SLOT.findIndex((_, k) => !t.has(k)); o.h = x; o.sig = sig; const [u, v] = SLOT[o.slot]; o.x = u * rx[0] + v * fx[0]; o.z = u * rx[1] + v * fx[1]; o.rot = TURN[x.type] ?? 0; o.sp = spawn === x.id && !still.matches ? 0 : 1; o.ph = i * 1.7;
-      o.g.rotation.y = o.rot; o.g.position.set(o.x, o.y, o.z); o.g.visible = o.sp > 0; scene.add(o.g); items.set(x.id, o); if (!run && !net) arrivals(o, had);
+      o.g.rotation.y = o.rot; o.g.position.set(o.x, o.y, o.z); o.g.visible = o.sp > 0; scene.add(o.g); items.set(x.id, o); if (!run && !net && !quiet && !trek.has(x.id)) arrivals(o, had);
     });
+    if (!run && !net) trek.forEach((l, id) => { const o = items.get(id), from = items.get(l[0].from); if (!o || !from || from.out) return; const d = Math.hypot(o.x - from.x, o.z - from.z), dur = 6 + d * 0.17; if (expect(o, l, dur)) rides.push({ o, from, t: 0, dur }); });
     list = hs.map((x) => x.id).filter((id) => items.has(id)); frameAll(); cables(); if (!loc.h && !run && !net) go(HOME, 1.6); wake();
   }
   // Neue Messwerte übernehmen, ohne die Kamera zu bewegen
@@ -473,6 +481,12 @@ export function createScene(canvas, opt) {
       const to = items.get(o.h.saving), f = freight[n] || (freight[n] = createFreighter(scene)), key = o.h.id + '>' + (to?.h.id || ''); if (f.key !== key || !f.c) { f.key = key; f.k = 0; const p = new T.Vector3(o.x, 0, o.z), q = to && to !== o && !to.out ? new T.Vector3(to.x, 0, to.z) : new T.Vector3(o.x + rx[0] * 46 + fx[0] * 8, 0, o.z + rx[1] * 46 + fx[1] * 8), m = p.clone().add(q).multiplyScalar(0.5), d = Math.max(6, p.distanceTo(q) * 0.3), nx = (q.z - p.z) / p.distanceTo(q), nz = -(q.x - p.x) / p.distanceTo(q), s = nx * fx[0] + nz * fx[1] > 0 ? 1 : -1; m.x += nx * d * s; m.z += nz * d * s; f.c = new T.QuadraticBezierCurve3(p, m, q); f.len = f.c.getLength(); f.a = Math.min(0.42, (edge(o) + 2.4) / f.len); f.b = 1 - (to ? Math.min(0.42, (edge(to) + 2.4) / f.len) : 0); }
       f.k = (f.k + (sail - (f.at ?? sail)) * 1.9 / (f.len * (f.b - f.a))) % 1; f.at = sail; const u = f.a + (f.b - f.a) * f.k; f.c.getPoint(u, bp); f.c.getTangent(u, bt); const hid = Math.max(o.dip || 0, to?.dip || 0) > 0.3; f.put(bp.x, -0.62 + (low ? 0 : swell(sea.uniforms, bp.x, bp.z)), bp.z, Math.atan2(bt.x, bt.z), hid ? 0 : Math.min(1, f.k * 7, (1 - f.k) * 7), low ? 0 : Math.sin(sail * 1.3) * 0.02); n++;
     } for (let i = n; i < freight.length; i++) { freight[i].g.visible = false; freight[i].at = undefined; }
+  }
+  // Umzug: Der Prahm fährt vom alten zum neuen Host, dort wartet schon der Kran.
+  function ferry(dt) {
+    for (let i = rides.length - 1; i >= 0; i--) { const r = rides[i]; r.t += dt; if (r.t > r.dur + 2.5 || r.o.out || r.from.out) rides.splice(i, 1); } rides.slice(0, 3).forEach((r, i) => { const f = ferries[i] || (ferries[i] = createFerry(scene, hullGeo)); if (!r.c) { const p = new T.Vector3(r.from.x, 0, r.from.z), q = new T.Vector3(r.o.x, 0, r.o.z), d = p.distanceTo(q), nx = (q.z - p.z) / d, nz = -(q.x - p.x) / d; const fwd = (x, z) => x * Math.sin(AZ) + z * Math.cos(AZ), rim = Math.max(...[...items.values()].map((o) => fwd(o.x, o.z))); let top = -1e9; for (const s of [0.2, -0.2, 0.45, -0.45, 0.8, -0.8, 1.2, -1.2]) { const c = new T.QuadraticBezierCurve3(p, p.clone().add(q).multiplyScalar(0.5).add(new T.Vector3(nx * d * s, 0, nz * d * s)), q); let m = 3; for (let i = 1; i < 24; i++) { c.getPoint(i / 24, bp); for (const o of items.values()) if (o !== r.o && o !== r.from) m = Math.min(m, Math.hypot(bp.x - o.x, bp.z - o.z) - edge(o) - 1.5); m = Math.min(m, 3 - Math.max(0, fwd(bp.x, bp.z) - rim) * 1.5); } m -= Math.abs(s) * 1.5; if (m > top) { top = m; r.c = c; } } r.a = Math.min(0.4, (edge(r.from) + 1.6) / d); r.b = 1 - Math.min(0.4, (edge(r.o) + 1.6) / d); }
+      const k = clamp(r.t / r.dur, 0, 1), u = r.a + (r.b - r.a) * (k < 0.12 ? k * k / 0.24 / 0.94 : k > 0.88 ? 1 - (1 - k) ** 2 / 0.24 / 0.94 : (k - 0.06) / 0.88 * 0.99 + 0.005); r.c.getPoint(clamp(u, r.a, r.b), bp); r.c.getTangent(clamp(u, 0, 1), bt); f.put(bp.x, -0.66 + swell(sea.uniforms, bp.x, bp.z), bp.z, Math.atan2(bt.x, bt.z), net ? 0 : Math.min(1, r.t * 1.6, (r.dur + 2.4 - r.t) * 0.9)); });
+    for (let i = Math.min(3, rides.length); i < ferries.length; i++) ferries[i].g.visible = false;
   }
   function traffic(low) {
     boats.begin(); if (boatsOn && !still.matches && !loc.u) { const cut = low ? 0.4 : 1; for (const r of routes) { if (r.o.out || r.o.sp < 1 || r.o.dip > 0.3 || r.a?.dip > 0.3 || r.o.h.online === false) continue; const [rx, tx] = flowOf(r.o.h.net), a = edge(r.a) / r.len, b = 1 - edge(r.o) / r.len; if (b - a < 0.1) continue;
@@ -498,7 +512,7 @@ export function createScene(canvas, opt) {
 
   // Nachbearbeitung in einem Zug: Szene geglättet zeichnen, Leuchten in halber Größe rechnen, beides beim Ausgeben zusammenfügen.
   const rt = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4, resolveDepthBuffer: false }), bloom = new T.UnrealBloomPass(new T.Vector2(4, 4), 0.5, 0.55, 0.68), quad = bloom._fsQuad;
-  const out = shader({ uniforms: { a: { value: rt.texture }, b: { value: bloom.renderTargetsHorizontal[0].texture } }, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.0,1.0); }', fragmentShader: 'varying vec2 v; uniform sampler2D a,b; void main(){ gl_FragColor=vec4(texture2D(a,v).rgb+texture2D(b,v).rgb,1.0); }' });
+  const out = finalPass(rt.texture, bloom.renderTargetsHorizontal[0].texture);
   const DX = new T.Vector2(1, 0), DY = new T.Vector2(0, 1), pass = (m, to) => { quad.material = m; R.setRenderTarget(to); quad.render(R); };
   function post() {
     R.setRenderTarget(rt); R.render(scene, cam); bloom.highPassUniforms.tDiffuse.value = rt.texture; bloom.highPassUniforms.luminosityThreshold.value = bloom.threshold; pass(bloom.materialHighPassFilter, bloom.renderTargetBright); let from = bloom.renderTargetBright;
@@ -520,7 +534,19 @@ export function createScene(canvas, opt) {
   // Kamerafahrt mit weichem Anfang und Ende
   function go(to, dur) { const g = { ...to }; g.az = view.az + Math.atan2(Math.sin(g.az - view.az), Math.cos(g.az - view.az)); Object.assign(goal, g); if (still.matches) { Object.assign(view, g); fly = null; } else { const d = Math.hypot(view.x - g.x, view.z - g.z); fly = { t: 0, dur, from: { ...view }, up: Math.min(16, d * 0.3) }; } wake(); }
   const wpos = (o, x, y, z) => { const c = Math.cos(o.rot), s = Math.sin(o.rot); return { x: o.x + x * c + z * s, y: o.y + y, z: o.z - x * s + z * c }; };
+  // Rundflug: Die Kamera zieht in einem Bogen an den Hosts vorbei und endet dort, wo sie sonst steht.
+  const camAt = (g) => { const tight = cam.aspect < 1.15 ? Math.min(2.1, 1.3 / cam.aspect) : 1, r = g.r * tight; return new T.Vector3(g.x + Math.sin(g.az) * Math.cos(g.el) * r, g.y + Math.sin(g.el) * r, g.z + Math.cos(g.az) * Math.cos(g.el) * r); };
+  function tour(on) {
+    if (!on) { if (trip) { trip = null; opt.onTour?.(1); go(HOME, 1.6); } return; } if (run || net || still.matches || !items.size) return false; loc = { h: '', u: '' }; hov = { h: '', u: '' }; fly = null;
+    const rank = { docker: 0, proxmox: 1, storage: 2 }, l = [...items.values()].filter((o) => !o.out).sort((a, b) => (rank[a.h.type] ?? 3) - (rank[b.h.type] ?? 3)).slice(0, 7), P = [], L = [], ang = (o) => { const a = Math.atan2(o.x - HOME.x, o.z - HOME.z) - AZ; return Math.atan2(Math.sin(a), Math.cos(a)); };
+    const top = { ...HOME, az: AZ - 0.9, el: 0.62, r: HOME.r * 1.08 }; P.push(camAt(top)); L.push(new T.Vector3(HOME.x, HOME.y, HOME.z)); l.sort((a, b) => ang(a) - ang(b)).forEach((o, i) => { let dx = o.x - HOME.x, dz = o.z - HOME.z; const d = Math.hypot(dx, dz); if (d < 5) { dx = Math.sin(AZ); dz = Math.cos(AZ); } else { dx /= d; dz /= d; } const r = o.view * 0.62 + 3, s = i % 2 ? 0.35 : -0.35, x = dx * Math.cos(s) - dz * Math.sin(s), z = dx * Math.sin(s) + dz * Math.cos(s); P.push(new T.Vector3(o.x + x * r, o.top + (i % 2 ? 3.4 : 6.2), o.z + z * r)); L.push(new T.Vector3(o.x, o.top * 0.6, o.z)); });
+    P.push(camAt({ ...HOME, az: AZ + 0.75, el: 0.34, r: HOME.r * 0.8 }), camAt(HOME)); L.push(new T.Vector3(HOME.x, HOME.y, HOME.z), new T.Vector3(HOME.x, HOME.y, HOME.z)); trip = { t: 0, dur: 3.6 * (P.length - 1) + 1, p: new T.CatmullRomCurve3(P, false, 'centripetal'), l: new T.CatmullRomCurve3(L, false, 'centripetal'), a: new T.Vector3(), b: new T.Vector3() }; const v0 = { ...view }; trip.from = v0; busy = performance.now(); wake(); return true;
+  }
+  function voyage(dt) {
+    trip.t += dt; const k = clamp(trip.t / trip.dur, 0, 1), e = k * k * (3 - 2 * k) * 0.45 + k * 0.55; trip.p.getPoint(e, trip.a); trip.l.getPoint(e, trip.b); let low = 2.2; for (const o of items.values()) { const s = clamp((edge(o) + 9 - Math.hypot(trip.a.x - o.x, trip.a.z - o.z)) / 7, 0, 1); low = Math.max(low, (o.top + 4.5) * s * s * (3 - 2 * s)); } trip.a.y = Math.max(trip.a.y, low); const d = trip.a.clone().sub(trip.b), r = d.length(), tight = cam.aspect < 1.15 ? Math.min(2.1, 1.3 / cam.aspect) : 1; let az = Math.atan2(d.x, d.z); az = view.az + Math.atan2(Math.sin(az - view.az), Math.cos(az - view.az)); const to = { x: trip.b.x, y: trip.b.y, z: trip.b.z, r: r / tight, el: Math.asin(clamp(d.y / r, -1, 1)), az }, w0 = ease(clamp(trip.t / 1.6, 0, 1)); for (const q in to) view[q] += (to[q] - view[q]) * (w0 >= 1 ? 1 : 1 - Math.exp(-dt * (2 + w0 * 14))); Object.assign(goal, view); opt.onTour?.(k); if (k >= 1) { trip = null; Object.assign(goal, HOME, { az: view.az + Math.atan2(Math.sin(HOME.az - view.az), Math.cos(HOME.az - view.az)) }); }
+  }
   function visit(hid, un) {
+    if (trip) { trip = null; opt.onTour?.(1); }
     if (run) { const r = run; run = null; opt.onProgress(1); if (!r.found) opt.onFound(); } const was = loc; net = false; loc = { h: hid || '', u: un || '' }; const o = items.get(hid); if (!o) { loc = { h: '', u: '' }; go(HOME, 1.9); return; }
     const c = un && o.units.find((q) => q.u.n === un); if (c) { c.up = o.top + 1.15 - c.y; const p = wpos(o, c.g.position.x, c.y + c.up + c.h * 0.42, c.g.position.z); go({ ...p, az: o.rot + 1.22, el: 0.3, r: 8.6 }, 1.9); } else { const p = wpos(o, 0, o.top * 0.55, o.mz * 0.6); go({ ...p, az: o.rot + 1.02, el: 0.4, r: o.view }, was.h === hid ? 1.4 : 2.3); }
   }
@@ -545,17 +571,18 @@ export function createScene(canvas, opt) {
   let raf = 0, T0 = performance.now(), time = 4;
   function frame(now) {
     raf = 0; if (document.hidden) return; const S = still.matches; if (!force && opt.sleep?.()) { last = 0; return; }
-    const gap = fly || run || dr || mov || now < busy ? q.act : q.idle; if (!S && !force && now - T0 < gap - 4) { wake(); return; }
+    const gap = trip || fly || run || dr || mov || now < busy ? q.act : q.idle; if (!S && !force && now - T0 < gap - 4) { wake(); return; }
     const dt = S ? 0.05 : Math.min(0.1, Math.max(0, now - T0) / 1000); T0 = now; force = mov = false; let li = null; if (!S) time += dt; if (time > 2e4) time = 4; if (off > 4e3) off = 0; let lead = '';
     if (run) { run.t += dt; const n = list.length || 1, per = 5.7 / n; const i = Math.floor((run.t - 0.7) / per); lead = i >= 0 && i < n ? list[i] : ''; run.per = per; opt.onProgress(clamp(run.t / 7, 0, 1), lead); if (!run.found && run.t > 6.8) { run.found = true; opt.onFound(); } if (run.t > LEN) { run = null; opt.onDone(); } }
-    if (fly) { fly.t += dt / fly.dur; const k = ease(Math.min(1, fly.t)); for (const q in view) view[q] = fly.from[q] + (goal[q] - fly.from[q]) * k; view.r += Math.sin(Math.PI * k) * fly.up; if (fly.t >= 1) fly = null; } else { const k = S ? 1 : 1 - Math.exp(-dt * 4); for (const q in view) view[q] += (goal[q] - view[q]) * k; }
-    const az = view.az + (S ? 0 : Math.sin(time * 0.17) * 0.02), tight = cam.aspect < 1.15 ? Math.min(2.1, 1.3 / cam.aspect) : 1, rr = view.r * tight; cam.position.set(view.x + Math.sin(az) * Math.cos(view.el) * rr, Math.max(0.2, view.y + Math.sin(view.el) * rr), view.z + Math.cos(az) * Math.cos(view.el) * rr); cam.lookAt(view.x, view.y, view.z);
-    const e4 = S ? 1 : 1 - Math.exp(-dt * 3.5); side += ((opt.side ? opt.side() : 0) - side) * e4; lift += ((opt.lift ? opt.lift() : 0) - lift) * e4; cam.setViewOffset(w, h, side, lift, w, h); cam.updateMatrixWorld();
+    if (trip) voyage(dt); else if (fly) { fly.t += dt / fly.dur; const k = ease(Math.min(1, fly.t)); for (const q in view) view[q] = fly.from[q] + (goal[q] - fly.from[q]) * k; view.r += Math.sin(Math.PI * k) * fly.up; if (fly.t >= 1) fly = null; } else { const k = S ? 1 : 1 - Math.exp(-dt * 4); for (const q in view) view[q] += (goal[q] - view[q]) * k; }
+    const az = view.az + (S || trip ? 0 : Math.sin(time * 0.17) * 0.02), tight = cam.aspect < 1.15 ? Math.min(2.1, 1.3 / cam.aspect) : 1, rr = view.r * tight; cam.position.set(view.x + Math.sin(az) * Math.cos(view.el) * rr, Math.max(0.2, view.y + Math.sin(view.el) * rr), view.z + Math.cos(az) * Math.cos(view.el) * rr); cam.lookAt(view.x, view.y, view.z);
+    const e4 = S ? 1 : 1 - Math.exp(-dt * 3.5); side += ((opt.side && !trip ? opt.side() : 0) - side) * e4; lift += ((opt.lift && !trip ? opt.lift() : 0) - lift) * e4; cam.setViewOffset(w, h, side, lift, w, h); cam.updateMatrixWorld();
     const den = clamp(0.62 / rr, 0.006, 0.021) * air.update(dt, time, [...items.values()], h, S, level === 'minimal'); scene.fog.density = den; const su = sea.uniforms; su.t.value = time; su.uDen.value = den; su.uK.value = Math.max(0.6, view.r / 29.5); su.uC0.value.set(view.x, view.z);
     // Die Hosts liegen vor Anker, das Wasser strömt in Fahrtrichtung der Schiffe an ihnen vorbei.
     const low = level === 'minimal' || S; off += low ? 0 : dt * 2.2; water.geometry = low ? flat : wavy; su.uAmp.value = low ? 0 : 0.75 * (1 + air.now.wind); su.uFl.value = off; su.uOff.value.set(STREAM[0] * off, STREAM[1] * off); su.uWl.value = 0.42; water.position.x = view.x; water.position.z = view.z;
     // Unterwegs bleibt die Kugel sichtbar, bis die Kamera wieder bei der Flotte ist.
     if (ball) { const d = Math.hypot(view.x - GX, view.z - GZ), k = clamp(1.5 - d / 80, 0, 1); ball.g.visible = net || d < 170; if (!S) turn += dt * 0.035; if (ball.g.visible) ball.places(opt.geo?.()); ball.tick(time, turn, S, opt.open?.(), cam); su.uGl.value = k; su.uGP.value.set(GX + Math.sin(AZ) * 2, GZ + Math.cos(AZ) * 2); }
+    const px = h * dpr, light = air.tone.light * (1 - 0.6 * air.now.dark), sn = Math.max((mood.ice || 0) * 0.55, air.now.snow * 0.9), fc = { time, H: px, calm: S, low, light, yard: mood.yard, lights: mood.lights }; SNOW.value += (sn - SNOW.value) * (S ? 1 : 1 - Math.exp(-dt * 0.4)); if (Math.abs(sn - SNOW.value) < 0.004) SNOW.value = sn;
     let n = 0, hotO = null; beam.visible = false;
     if (!S) sail = (sail + dt) % 1e5;
     items.forEach((o, id) => {
@@ -563,7 +590,7 @@ export function createScene(canvas, opt) {
       const p = o.out ? 1 - o.out * o.out : 1 - Math.pow(1 - o.sp, 3), far = 1 - p, bk = blocks(id, o) ? 1 : 0; o.dip = S ? bk : (o.dip || 0) + (bk - (o.dip || 0)) * (1 - Math.exp(-dt * 2.4)); o.g.visible = o.dip < 0.97; let px = o.x, pz = o.z, py = o.y - o.dip * 26; if (o.h.type === 'docker') { const s = o.out ? far * 60 : -far * 60; px += Math.sin(o.rot) * s; pz += Math.cos(o.rot) * s; } else py -= far * (o.h.type === 'proxmox' ? 12 : 6);
       o.calm = (o.calm ?? 1) + ((loc.h === id ? (loc.u ? 0.2 : 0.6) : 1) - (o.calm ?? 1)) * (1 - Math.exp(-dt * 2)); if (o.bob && !S && !low) { float(o, su, px, pz, o.rot, o.calm); o.g.position.y += py - o.y; } else { o.g.position.set(px, py + (o.bob && low && !S ? Math.sin(time * 0.9 + o.ph) * 0.07 : 0), pz); o.g.rotation.set(0, o.rot, 0); } o.g.updateMatrixWorld(true);
       if (n < MAX) { uS[n].set(px, pz, o.hx, o.hz); uD[n].set(Math.cos(o.rot), Math.sin(o.rot), o.foam, 0); if (o.h.type !== 'docker' && p < 0.6) uS[n].z = -9; uD[n].w = Math.min(400, (Math.hypot(Math.max(0, uS[n].z), o.hz) + 3.7) ** 2); n++; }
-      const hostHot = opt.hot(id), hi = list.indexOf(id), cells = o.body ? [o.body] : o.units; if (hostHot) hotO = o; let eMax = 0;
+      hostFx(o, dt, fc); const hostHot = opt.hot(id), hi = list.indexOf(id), cells = o.body ? [o.body] : o.units; if (hostHot) hotO = o; let eMax = 0;
       cells.forEach((c, j) => {
         const sel = loc.h === id && c.u && loc.u === c.u.n, isHot = (!run || run.found) && (hostHot || (c.u && opt.hot(id, c.u))), hov2 = hov.h === id && c.u && hov.u === c.u.n && loc.h === id;
         let a = xray ? 1 : 0, f = 0, cut = a ? 1.01 : 0; if (run) { const k = run.t - 0.7 - hi * run.per - Math.min(0.5, j * 0.035); if (k > 0 && run.t < 8.2) { a = 1; cut = 1.01; f = k < 0.75 ? 0.6 : 0.04; } else if (k <= 0) { a = 0; cut = 0; } }
@@ -582,16 +609,17 @@ export function createScene(canvas, opt) {
       o.edge.material.opacity = (hostHot ? 0.9 : eMax * (run || xray ? 0.6 : 0)) + (hov.h === id && !loc.h ? 0.7 : 0); o.edge.material.color.copy(hostHot ? HOT : CYAN);
       badge(o); sleeper(o, !!o.h.asleep); if (hoistTick(o, dt)) mov = true; cordon(o, !!o.h.maint && !hostHot); cordonTick(o, time, S);
       if (!S && !o.h.asleep) { const dead = hostHot; o.fans.forEach((q, i) => { q.rotation.y += dt * (9 + i * 2); }); o.spin.forEach(([q, r]) => { q.rotation.y += dt * r; }); o.leds.forEach((q, i) => { q.material.color.set(!dead && Math.sin(time * (2 + (i * 7 % 5)) + i * 1.9) > -0.35 ? '#d9e08e' : '#3c4a40'); });
-        if (o.part) { const q = clamp((opt.print ? opt.print() : 68) / 100, 0.03, 1); o.part.scale.y = q; o.part.position.y = 0.35 + 0.31 * q; o.head.position.y = 0.35 + 0.62 * q + 0.25; o.ghost.visible = loc.h === id; } if (o.head && !(opt.paused && opt.paused())) { o.head.position.z = Math.sin(time * 1.7) * 0.35; o.noz.position.x = Math.sin(time * 3.1) * 0.35; } if (o.crane) o.crane.rotation.y = 2.6 + Math.sin(time * 0.16 + o.ph) * 0.7; if (o.pump) o.pump.position.y = o.pumpY + Math.sin(time * 1.1 + o.ph) * 1.1; if (o.beacon) o.beacon.visible = Math.sin(time * 2.6 + o.ph) > -0.2; if (o.flame) o.flame.scale.set(1, 0.85 + Math.sin(time * 13 + o.ph) * 0.13 + Math.sin(time * 7) * 0.1, 1); }
+        if (o.part) { const q = clamp((opt.print ? opt.print() : 68) / 100, 0.03, 1); o.part.scale.y = q; o.part.position.y = 0.35 + 0.31 * q; o.head.position.y = 0.35 + 0.62 * q + 0.25; o.ghost.visible = loc.h === id; } if (o.head && !(opt.paused && opt.paused())) { o.head.position.z = Math.sin(time * 1.7) * 0.35; o.noz.position.x = Math.sin(time * 3.1) * 0.35; } if (o.crane) o.crane.rotation.y = 2.6 + Math.sin(time * 0.16 + o.ph) * 0.7; if (o.pump) o.pump.position.y = o.pumpY + Math.sin(time * 1.1 + o.ph) * 1.1; if (o.beacon) o.beacon.visible = Math.sin(time * 2.6 + o.ph) > -0.2; if (o.flame) o.flame.scale.set(1, 0.85 + Math.sin(time * 13 + o.ph) * 0.13 + Math.sin(time * 7) * 0.1, 1).multiplyScalar(1 + (o.fx?.a || 0) * 0.9); }
     });
     su.uN.value = n; const ht = hotO && (!run || run.found) ? 1 : 0; su.uHot.value += (ht - su.uHot.value) * (S ? 1 : 1 - Math.exp(-dt * 4)); if (hotO) { su.uHP.value.set(hotO.x, hotO.z); glow.position.set(hotO.x + 1, 3.4, hotO.z + 1); } glow.intensity = su.uHot.value * 90;
-    traffic(low); haul(low); signTick(time);
+    traffic(low); haul(low); ferry(S ? 9 : dt); signTick(time);
+    const shown = [...items.values()].filter((o) => !o.out && o.sp >= 1), put = shown.map((o) => ({ o, x: o.x, z: o.z })); world.tick({ time, H: px, x: HOME.x, z: HOME.z, span: clamp(HOME.r * 0.62, 26, 70), cx: HOME.x + Math.sin(AZ) * 40, cz: HOME.z + Math.cos(AZ) * 40, put, calm: S, low, light, rough: !!hotO || air.now.wind > 0.15 || air.now.rain > 0.3 || air.now.dark > 0.3, life: mood.life && !net, bad: opt.blocked?.() || 0, ice: mood.ice, fire: net ? 0 : mood.fire, cam, sky: 5.5 }, dt); if (q.aa) heat(out, S ? [] : shown, cam, time);
     lines.forEach((l) => { const u = l.o.material.uniforms, q = l.kind === 'need' ? (l.b.h.needs || []).some((n) => n.bad && n.id === l.a.h.id) : (l.a === hotO || l.b === hotO) && ht, mt = l.b.h.maint; u.tl.value = (q && l.kind !== 'need') || mt ? 0 : time; u.c.value.copy(q ? HOT : mt ? YELLOW : l.base); u.a.value = (l.b.sp < 1 ? 0 : 1) * (loc.h ? 0.35 : 0.8); });
     probes.forEach((p, i) => { const id = lead || list[(Math.floor(time / 7 + i * 0.5) * 2 + i) % Math.max(1, list.length)], o = items.get(loc.h || id); if (o && !(lead && list.indexOf(lead) % 2 !== i)) p.tgt.set(o.x, 1, o.z); p.aim.lerp(p.tgt, S ? 1 : 1 - Math.exp(-dt * (run ? 2.4 : 0.8))); const s = i ? 1 : -1; p.g.position.set(p.aim.x + rx[0] * s * 8 - fx[0] * 3, 10.5 + Math.sin(time * 0.9 + i * 2) * 0.3 - i, p.aim.z + rx[1] * s * 8 - fx[1] * 3); p.r2.rotation.z = time * 3; p.cone.position.copy(p.g.position); p.cone.lookAt(p.aim); p.cone.scale.set(1, 1, p.g.position.distanceTo(p.aim) * 1.12); const show = !loc.h && !net; p.g.visible = p.cone.visible = show; p.cone.material.uniforms.a.value = run ? 0.1 : 0.03; });
     inside.intensity = li ? li.intensity : 0; if (li) li.getWorldPosition(inside.position);
     extras(); if (q.aa) post(); else R.render(scene, cam); if (opt.onFrame) opt.onFrame(project);
 // Kommen die Bilder dauerhaft zu spät, geht es eine Stufe tiefer.
-    const ms = last ? now - last : 0; last = now; if (ms && ms < 3000 && !S && ++seen > 8) { slow = seen === 9 ? ms / gap : slow * 0.93 + ms / gap * 0.07; if (auto && seen > 30 && slow > 1.7 && ms * slow > 26) { const l = LEVELS[LEVELS.indexOf(level) + 1]; if (l) use(l); } }
+    const ms = last ? now - last : 0; last = now; if (ms && ms < 3000 && !S && ++seen > 8) { slow = seen === 9 ? ms / gap : slow * 0.93 + ms / gap * 0.07; if (auto && !trip && seen > 30 && slow > 1.7 && ms * slow > 26) { const l = LEVELS[LEVELS.indexOf(level) + 1]; if (l) use(l); } }
     let moving = false; if (S) items.forEach((o) => o.units.forEach((c) => { const t = loc.h === o.h.id && loc.u === c.u.n ? 1 : 0; if (c.open !== t || c.lift !== t) moving = true; })); if (!S || moving) wake();
   }
   function wake() { if (!raf) raf = requestAnimationFrame(frame); }
@@ -608,7 +636,7 @@ export function createScene(canvas, opt) {
   function zoom(f) { fly = null; const [a, b] = range(); goal.r = clamp(goal.r * f, a, b); wake(); }
   canvas.addEventListener('pointerdown', (e) => { dr = { x: e.clientX, y: e.clientY, az: 0, el: 0, mv: false }; canvas.setPointerCapture(e.pointerId); });
   canvas.addEventListener('pointermove', (e) => {
-    if (dr) { const dx = e.clientX - dr.x, dy = e.clientY - dr.y; if (!dr.mv && Math.hypot(dx, dy) > 5) { dr.mv = true; fly = null; dr.az = view.az; dr.el = view.el; } if (dr.mv) { goal.az = dr.az - dx * 0.006; if (e.pointerType !== 'touch') goal.el = clamp(dr.el + dy * 0.004, 0.1, 1.25); wake(); } return; }
+    if (dr) { const dx = e.clientX - dr.x, dy = e.clientY - dr.y; if (!dr.mv && Math.hypot(dx, dy) > 5) { dr.mv = true; fly = null; dr.az = view.az; dr.el = view.el; } if (dr.mv) { if (trip) { trip = null; opt.onTour?.(1); } goal.az = dr.az - dx * 0.006; if (e.pointerType !== 'touch') goal.el = clamp(dr.el + dy * 0.004, 0.1, 1.25); wake(); } return; }
     at = { clientX: e.clientX, clientY: e.clientY }; if (!pm) pm = requestAnimationFrame(() => { pm = 0; if (!at || dr) return; const q = hit(at); if (q.h !== hov.h || q.u !== hov.u) { hov = q; canvas.style.cursor = q.h && (q.u || q.h !== loc.h) ? 'pointer' : 'grab'; opt.onHover(q.h, q.u); wake(); } });
   });
   canvas.addEventListener('pointerleave', () => { at = null; if (hov.h) { hov = { h: '', u: '' }; opt.onHover('', ''); } });
@@ -618,7 +646,7 @@ export function createScene(canvas, opt) {
 
   ['pointermove', 'pointerdown', 'wheel'].forEach((e) => canvas.addEventListener(e, () => { busy = performance.now() + 700; }, { passive: true }));
   setQuality(opt.quality);
-  return { setQuality, info: () => ({ gpu, soft, level, auto, load: slow, size: [Math.round(w * dpr), Math.round(h * dpr)] }), refresh, setHosts, scan, visit, network, project, wake, zoom, setSky(st, power, more) { air.set(st, power, more); boatsOn = more?.boats !== false; wake(); }, get boats() { return boats.count; }, setXray(b) { xray = b; wake(); }, isScanning: () => !!run, get count() { return R.info.render.calls; } };
+  return { setQuality, info: () => ({ gpu, soft, level, auto, load: slow, size: [Math.round(w * dpr), Math.round(h * dpr)] }), refresh, setHosts, scan, visit, network, project, wake, zoom, tour, get touring() { return !!trip; }, setSky(st, power, more) { air.set(st, power, more); mood = more?.mood || {}; boatsOn = more?.boats !== false; wake(); }, get boats() { return boats.count; }, setXray(b) { xray = b; wake(); }, isScanning: () => !!run, get count() { return R.info.render.calls; } };
 }
 
 // Kleine Einzelansicht in der Gerätekarte

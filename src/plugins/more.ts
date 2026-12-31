@@ -108,7 +108,7 @@ export const synology: Plugin = {
     const disks = (s.disks || []).map((d: any) => ({ n: clip(d.name || d.id, 40), temp: num(d.temp), ok: !/crash|fail|critical|warning/i.test(d.status || '') && !/fail|warning/i.test(d.smart_status || '') && !d.exceed_bad_sector_thr && !d.below_remain_life_thr })), problems: Problem[] = l.filter((p: any) => p.bad).map((p: any) => ({ key: `nas:${c.id}:${p.id}`, sev: 3, host: c.name, src: 'Synology', text: `${p.n} is ${p.st}` }));
     for (const d of disks) if (!d.ok) problems.push({ key: `nas:${c.id}:disk:${d.n}`, sev: 3, host: c.name, src: 'Synology', text: `${d.n} is failing` }); if (i?.temperature_warn) problems.push({ key: `nas:${c.id}:temp`, sev: 2, host: c.name, src: 'Synology', text: `The system temperature is ${i.temperature} °C` });
     const cpu = u?.cpu ? Math.min(100, (Number(u.cpu.user_load) || 0) + (Number(u.cpu.system_load) || 0) + (Number(u.cpu.other_load) || 0)) : null, ram = num(u?.memory?.real_usage);
-    return { problems, data: { model: clip(i?.model || 'Synology', 40), version: clip(i?.version_string, 40), up: num(i?.uptime), cpu, ram, temp: num(i?.temperature), pools: l, disks }, hosts: [nas(c, clip([i?.model, i?.version_string].filter(Boolean).join(', ') || 'Synology', 60), l, { cpu, ram })] };
+    return { problems, data: { model: clip(i?.model || 'Synology', 40), version: clip(i?.version_string, 40), up: num(i?.uptime), cpu, ram, temp: num(i?.temperature), pools: l, disks }, hosts: [nas(c, clip([i?.model, i?.version_string].filter(Boolean).join(', ') || 'Synology', 60), l, { cpu, ram, temp: num(i?.temperature) ?? undefined })] };
   }
 };
 
