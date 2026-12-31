@@ -269,7 +269,7 @@ const AZ = 0.72, rx = [Math.cos(AZ), -Math.sin(AZ)], fx = [Math.sin(AZ), Math.co
 const TURN = { docker: -0.42, proxmox: -0.12, storage: -0.3, network: 0.1, device: -0.1 };
 
 // Grafikstufen: Bildpunkte, Kantenglättung, Leuchten und Abstand zwischen zwei Bildern (bewegt, in Ruhe) in ms
-const LEVELS = ['hoch', 'mittel', 'sparsam', 'minimal'], QUAL = { hoch: { px: 3.4e6, aa: 4, oc: 5, act: 16, idle: 33 }, mittel: { px: 1.9e6, aa: 2, oc: 4, act: 16, idle: 33 }, sparsam: { px: 1.1e6, oc: 4, act: 24, idle: 50 }, minimal: { px: 0.4e6, oc: 3, act: 40, idle: 100 } };
+export const LEVELS = ['hoch', 'mittel', 'sparsam', 'minimal'], QUAL = { hoch: { px: 3.4e6, aa: 4, oc: 5, act: 16, idle: 33 }, mittel: { px: 1.9e6, aa: 2, oc: 4, act: 16, idle: 33 }, sparsam: { px: 1.1e6, oc: 4, act: 24, idle: 50 }, minimal: { px: 0.4e6, oc: 3, act: 40, idle: 100 } };
 
 // Dünung: dieselbe Formel hebt das Wasser im Grafikchip und die schwimmenden Hosts hier im Programm.
 const SWELL = `uniform float t,uAmp; uniform vec2 uOff,uC0; float swell(vec2 a){ vec2 p=a+uOff,c=a-uC0; return uAmp*exp(-dot(c,c)*.0004)*(.15*sin(p.y*.42+p.x*.13+t*.95)+.10*sin(p.x*.61-p.y*.27+t*1.2)+.055*sin(p.y*1.15+p.x*.8-t*1.7)); }`;

@@ -7,8 +7,9 @@ import { applyView, EMPTY, hideUnits, hostParts, items, NOUN, PARTS, RANGES, rea
 import { createNotifier } from './notify.ts';
 import { freeze } from './past.ts';
 import { BASE, forecast, readLimits, type Limits } from './watch.ts';
-import { graph, guests, loadFleet, moveFleet, nodeH, nodeOf, nodeU, readFleet, sources, wattOf, worst, type Guest } from './fleet.ts';
+import { graph, guests, levels, loadFleet, moveFleet, nodeH, nodeOf, nodeU, readFleet, sources, wattOf, worst, type Guest } from './fleet.ts';
 import { land, landOf } from './geo.ts';
+import { blend, flow, STEP, type Row } from './energy.ts';
 import { dayOf, power, weekly } from './report.ts';
 import { wake as sendWake } from './wake.ts';
 
@@ -145,6 +146,13 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
     const now = Date.now(), ts = Math.floor(now / 60_000) * 60_000, hours = Math.min(5, sampled ? (now - sampled) / 60_000 : 1) / 60, day = dayOf(now, zone()), a = assemble(); sampled = now;
     for (const h of a.hosts) { if (h.online !== false && (h.cpu != null || h.ram != null || h.disk != null)) store.sample(ts, h.id, h.cpu ?? null, h.ram ?? null, h.disk ?? null); const count = h.online !== null && !h.maint && !h.asleep; if (count || h.watt !== undefined) store.tally(day, h.id, count && h.online ? 1 : 0, count ? 1 : 0, h.watt === undefined ? null : h.watt * hours); }
     const all = wattOf(fleet.power.total, a.watts); if (all !== null) store.tally(day, '', 0, 0, all * hours);
+    // Fehlt ein Zähler, wäre die Bilanz falsch. Dann bleibt lieber eine Lücke im Tagesverlauf.
+    const e = flows(a); if (e.on && !e.now.miss.length) { const t = Math.floor(now / STEP) * STEP, old = store.flows(t, t)[0]; store.saveFlow(t, JSON.stringify(blend(old ? JSON.parse(old.v) : null, e.now, e.hosts))); }
+  }
+  /** Energiefluss in diesem Moment */
+  function flows(a: ReturnType<typeof assemble>) {
+    const hosts = a.hosts.filter((h) => h.watt !== undefined).map((h) => ({ id: h.id, w: h.watt! })), all = wattOf(fleet.power.total, a.watts), e = fleet.energy, set = !!(e.solar || e.solar2 || e.grid || e.gridOut || e.bat || e.batIn || e.house);
+    return { on: set || !!hosts.length || all !== null, set, hosts, now: flow(e, a.watts, levels(a.conns, resOf), all ?? hosts.reduce((n, h) => n + h.w, 0), (id) => !resOf(Number(id.split(':')[1]))) };
   }
   const timers = [setInterval(() => probes().then(track), 30_000), setInterval(track, 15_000), setInterval(sampleAll, 60_000), setInterval(() => store.tidy(), 6 * 36e5)]; timers.forEach((t) => t.unref()); probes(); sync();
 
@@ -178,13 +186,20 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
     /** Einstellungen der Flotte und woraus sich dabei wählen lässt */
     fleet() {
       const a = assemble(), nodes = [...a.hosts.map((h) => ({ id: nodeH(h.id), n: h.id, g: 'Hosts' })), ...a.conns.filter((c) => !a.hosts.some((h) => h.id === c.name && h.conn === c.id) && PLUGINS[c.type].group !== 'ki').map((c) => ({ id: 'c:' + c.id, n: c.name, g: 'Services' })), ...a.hosts.flatMap((h) => (h.units || []).filter((u) => u.k !== 'disk' && !a.hosts.some((x) => low(x.id) === low(u.n))).map((u) => ({ id: nodeU(h.id, u.n), n: u.n, g: (h.type === 'docker' ? 'Containers on ' : 'VMs and CTs on ') + h.id })))];
-      return { ...fleet, nodes, sources: a.watts, hosts: a.hosts.filter((h) => h.type !== 'network').map((h) => ({ id: h.id, watt: h.watt })), all: a.hosts.map((h) => h.id), guests: a.known, home: places(a.conns)?.home?.cc || '' };
+      return { ...fleet, nodes, sources: a.watts, levels: levels(a.conns, resOf), hosts: a.hosts.filter((h) => h.type !== 'network').map((h) => ({ id: h.id, watt: h.watt })), all: a.hosts.map((h) => h.id), guests: a.known, home: places(a.conns)?.home?.cc || '' };
     },
     setFleet(b: any) { fleet = readFleet(b, fleet); saveFleet(); held.clear(); track(); },
     async wake(host: string) { const h = assemble().hosts.find((x) => low(x.id) === low(host)), w = h && fleet.wake[low(h.id)]; if (!w?.mac) throw new Error('No MAC address is saved for this host.'); try { await sendWake(w.mac, w.ip, wait.relay); } catch (e: any) { throw new Error(e.code ? 'The wake-up packet could not be sent.' : e.message); } waking.set(low(h!.id), Date.now()); store.event(0, 'Wake-up packet sent to ' + h!.id); for (const s of [15, 35, 60, 100]) setTimeout(() => probes().then(track), s * 1000).unref(); },
     power() {
       const a = assemble(), tz = zone(), today = dayOf(Date.now(), tz), p = power(fleet, store.days(dayOf(Date.now() - 30 * 864e5, tz)), today), l = a.hosts.filter((h) => h.watt !== undefined).map((h) => { const d = p.host(h.id); return { id: h.id, w: h.watt!, month: Math.round((d ?? h.watt! * 24) * 30.4), est: d === null }; }).sort((x, y) => y.month - x.month), all = wattOf(fleet.power.total, a.watts), now = all ?? l.reduce((s, h) => s + h.w, 0);
       return { price: fleet.power.price, cur: fleet.power.cur, now, measured: all !== null, month: Math.round((p.avg ?? now * 24) * 30.4), est: p.avg === null, days: p.list, hosts: l, on: !!l.length || all !== null };
+    },
+    /** Energie jetzt und der Verlauf eines Tages, m sind Minuten seit Mitternacht */
+    energy(day = '', from = '') {
+      let tz = zone(); if (from) try { new Intl.DateTimeFormat('en', { timeZone: from }); tz = from; } catch {} const when = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }), at = (t: number) => { const p = Object.fromEntries(when.formatToParts(t).map((x) => [x.type, x.value])); return { d: `${p.year}-${p.month}-${p.day}`, m: Number(p.hour) * 60 + Number(p.minute) }; };
+      const a = assemble(), today = dayOf(Date.now(), tz), d = /^\d{4}-\d\d-\d\d$/.test(day) && !Number.isNaN(Date.parse(day)) ? day : today, noon = Date.parse(d + 'T12:00:00Z'), first = store.firstFlow(), f = flows(a);
+      const rows = store.flows(noon - 27 * 36e5, noon + 27 * 36e5).flatMap((r) => { const t = at(r.ts); return t.d === d ? [{ ts: r.ts, m: t.m, ...(JSON.parse(r.v) as Row) }] : []; });
+      return { ...f, price: fleet.power.price, cur: fleet.power.cur, feed: fleet.energy.feed, day: d, today, first: first ? dayOf(first, tz) : today, minute: at(Date.now()).m, rows };
     },
     backups: () => ({ days: fleet.backup.days, guests: assemble().known }),
     view(conn: number, host: string) { const { k, ...o } = options(conn, host); return { ...o, ...viewOf(k) }; },

@@ -53,6 +53,7 @@ Click your way in: from the fleet to a ship, and from there into a single contai
 - **Tells you when something breaks:** messages through ntfy, Telegram, Discord, e-mail or a webhook, with quiet hours.
 - **One cause, one message:** tell Homefleet what depends on what, and a failed NAS no longer sends ten messages.
 - **Power and cost:** consumption per host from smart plugs, Home Assistant or your UPS, with cost per month.
+- **Energy view:** see where your power comes from right now. Solar, battery and grid feed glowing sea cables to every host, and you can play back each of the last 30 days.
 - **Backup overview:** which VMs and CTs have no backup, and which backups are too old.
 - **Wake-on-LAN:** wake a sleeping host from its panel.
 - **Weekly report:** outages, availability, storage, backups and power in one message.
@@ -272,6 +273,7 @@ You find all of this under **Admin → Fleet**.
 
 - **Dependencies:** choose what needs what, for example "Jellyfin needs nas-01". Hosts, containers, VMs and services can be used on both sides. If the cause is down, Homefleet reports only the cause and lists what else is affected. Containers already depend on their host, and a Docker host on the Proxmox node it runs on.
 - **Power and cost:** assign a sensor to each host: a power sensor from Home Assistant, a smart plug from Printbuddy, a UPS that reports watts, or a fixed value. Totals per day are kept for 400 days. Until a full day is recorded, monthly values are estimated from the current draw.
+- **Solar, battery and grid:** choose the sensors of your inverter, battery and meter for the [Energy view](#energy-view).
 - **Backups:** Homefleet reads backup jobs and backups from Proxmox and Proxmox Backup Server. A backup counts as too old after the number of days you set. You can leave out guests that need no backup. Warnings are off by default.
 - **Places on the globe:** Homefleet looks up the public addresses of Tailscale and WireGuard devices and remote Jellyfin and Plex streams in a list that is part of the image. No address leaves your server. The list knows only the country, so the marker sits in the middle of it.
 
@@ -288,6 +290,21 @@ docker compose --profile wake up -d
 The helper can only send wake-up packets and takes orders only from Homefleet on the same machine. If you installed Homefleet before version 1.7.0, first copy the `wake` service and both `homefleet-wake` lines from [Quick start](#quick-start) into your `compose.yaml`.
 
 If the machine does not wake up, enter the broadcast address of its network, for example `192.168.1.255`.
+
+## Energy view
+
+![Solar panels, a battery barge and power pylons feed the fleet through glowing cables, with the day's power use below](docs/energie.jpg)
+
+The view works as soon as one host has a power sensor. Solar panels, a battery or a meter are optional and come from Home Assistant. Choose their sensors under **Admin → Fleet → Solar, battery and grid**:
+
+- **Solar output:** one sensor, or two if you have two systems.
+- **Grid:** one sensor for both directions, or separate sensors for buying and selling. If the sign is the wrong way round, check the box below the sensor.
+- **Battery:** its power, and its level in percent if you have it.
+- **Whole house:** only needed if you have no grid sensor.
+
+With a grid or house sensor, the rest of your home appears as a house next to your hosts. Homefleet saves a value every five minutes and keeps it for 31 days. If a sensor stops responding, that time stays empty instead of showing wrong numbers. A solar inverter that switches off at night counts as 0 W.
+
+"Saved" compares your costs with buying all power from the grid. It uses your price per kWh and what you get paid per kWh sold, and does not include what the system cost.
 
 ## Limits, forecast and maintenance
 

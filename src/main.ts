@@ -76,6 +76,7 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
     'POST /api/fleet': (_q, b) => said(() => { engine.setFleet(b); return {}; }),
     'POST /api/wake': (_q, b) => said(async () => { await engine.wake(str(b.host, 64)); return {}; }),
     'GET /api/power': () => engine.power(),
+    'GET /api/energy': (_q, _b, u) => engine.energy(str(u.searchParams.get('day'), 10), str(u.searchParams.get('tz'), 60)),
     'GET /api/backups': () => engine.backups(),
     'GET /api/report': () => engine.week(),
     'POST /api/report': () => { const n = engine.notify.report(engine.week()); if (!n) throw new Bad(400, 'Please add and enable a channel first.'); return { n }; },
@@ -121,7 +122,7 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
     }
   };
   // Mehr als das darf ein Konto, das nur lesen kann, nicht aufrufen. Neue Adressen sind damit von selbst gesperrt.
-  const READ = new Set(['GET /api/state', 'GET /api/past', 'GET /api/history', 'GET /api/events', 'GET /api/start', 'GET /api/power', 'GET /api/backups', 'POST /api/logout']);
+  const READ = new Set(['GET /api/state', 'GET /api/past', 'GET /api/history', 'GET /api/events', 'GET /api/start', 'GET /api/power', 'GET /api/energy', 'GET /api/backups', 'POST /api/logout']);
   const server = http.createServer(async (q, s) => {
     const u = new URL(q.url || '/', 'http://x'), send = (code: number, v: unknown) => { if (!s.headersSent) { s.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); s.end(JSON.stringify(v)); } };
     for (const [k, v] of Object.entries({ 'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'", 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-frame-options': 'DENY' })) s.setHeader(k, v);
