@@ -14,7 +14,7 @@ async function api(path, body) {
 }
 
 // ---------- Zustand
-let ME = { role: 'admin' }, PAST = null, GEO = null, LOOK = { time: true, storm: true, boats: true, life: true, yard: true, season: true }, FEST = {}; const ro = () => !!PAST || ME.role !== 'admin';
+let ME = { role: 'admin' }, PAST = null, GEO = null, LOOK = { time: true, storm: true, boats: true, life: true, yard: true, season: true }; const ro = () => !!PAST || ME.role !== 'admin';
 let HOSTS = [], SVC = [], PROB = [], ADM = null, EV = [], ready = false;
 const S = { found: false, sel: '', svc: 0, hold: 0, checked: 0 }, LIVE = { cpu: Array(60).fill(0) };
 const TYPE = {
@@ -30,7 +30,7 @@ const host = (id) => HOSTS.find((x) => x.id === id), idOf = (n) => (HOSTS.find((
 const glyphOf = (n) => glyph(host(idOf(n)) || { type: 'device' }), off = (id) => host(id)?.online === false, open = () => PROB.filter((p) => !p.ack), quiet = (id) => { const l = PROB.filter((p) => p.host === id && p.sev === 3); return !!l.length && l.every((p) => p.ack); }, alert = (id) => off(id) && !host(id).asleep && !quiet(id), hotUnit = (h, u) => alert(h) || (!!u?.bad && !PROB.some((p) => p.ack && p.host === h && [u.n, u.id].some((z) => z && p.key.endsWith(':' + z)))), lampOf = (x) => (x.maint ? 'mt' : alert(x.id) ? 'hot' : x.online ? '' : 'off'), main = () => (S.found ? PROB.find((p) => p.sev === 3 && !p.ack) : null), probOf = (id) => PROB.filter((p) => p.host === id);
 const mean = (k) => { const l = HOSTS.filter((h) => h[k] != null && h.online !== false); return l.length ? l.reduce((s, h) => s + h[k], 0) / l.length : null; };
 // Jahreszeit, Tiere und Werft. Ohne Wetterdaten schneit es im Winter leicht.
-const moodOf = () => ({ ...(LOOK.season ? seasonOf(PAST?.at, GEO?.home?.lat) : {}), ...FEST, life: LOOK.life, yard: LOOK.yard });
+const moodOf = () => ({ ...(LOOK.season ? seasonOf(PAST?.at, GEO?.home?.lat) : {}), ...window.homefleetSeason, life: LOOK.life, yard: LOOK.yard });
 const dnsBad = () => { const l = SVC.filter((v) => (v.type === 'adguard' || v.type === 'pihole') && v.data?.on !== false && v.data?.total && !v.off?.includes('share')); return l.length ? sum(l, (v) => v.data.blocked) / sum(l, (v) => v.data.total) * 100 : 0; };
 function take(s) {
   s.hosts.forEach((h) => { const seen = {}; h.units = (h.units || []).map((u) => { const n = seen[u.n] ? u.n + ' (' + (u.img || seen[u.n]) + ')' : u.n; seen[u.n] = (seen[u.n] || 0) + 1; return { ...u, n }; }); });
