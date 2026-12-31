@@ -381,7 +381,7 @@ Homefleet only shows updates. You install them in Patchhaven.
 
 ## Assistant
 
-With **Ollama**, everything stays at home. For each question the model receives the current state: hosts, containers, outages, updates and the event log. It does not receive keys, addresses or container logs, and it cannot trigger any actions.
+With **Ollama**, everything stays at home. For each question the model receives the current state: hosts, containers, outages, updates and the event log. It does not receive keys, addresses or container logs, and it cannot trigger any actions. Answers are in English, like the interface. Ask for another language in your question if you want one.
 
 **Hermes** is an agent with its own tools, including a terminal depending on its configuration. You limit what it may do in Hermes itself.
 
