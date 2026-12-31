@@ -57,8 +57,11 @@ export function openStore(dir: string, envKey?: string) {
     past: (at: number) => db.prepare('SELECT ts, v FROM snap WHERE ts<=? ORDER BY ts DESC LIMIT 1').get(at) as { ts: number; v: Uint8Array } | undefined,
     pastRange: () => db.prepare('SELECT min(ts) AS a, max(ts) AS b FROM snap').get() as { a: number | null; b: number | null },
     marks: (since: number) => db.prepare('SELECT ts, text FROM event WHERE sev=3 AND ts>=? ORDER BY ts DESC LIMIT 300').all(since) as { ts: number; text: string }[],
-    // Nur-Lesen-Link für den Wandbildschirm: gespeichert wird allein der Fingerabdruck.
-    wallLink() { const t = randomBytes(32).toString('base64url'); set('wall', sha(t)); return t; }, dropWall() { set('wall', ''); }, hasWall: () => !!get('wall'),
+    // Nur-Lesen-Link für den Wandbildschirm: gespeichert wird allein der Fingerabdruck. Nur wer den Link dauerhaft sehen will, lässt ihn zusätzlich verschlüsselt ablegen.
+    wallLink() { const t = randomBytes(32).toString('base64url'); set('wall', sha(t)); set('wallKey', get('wallShow') ? enc(t) : ''); return t; }, dropWall() { set('wall', ''); set('wallKey', ''); }, hasWall: () => !!get('wall'),
+    wallShown: () => !!get('wallShow'),
+    wallShow(on: boolean, t: string) { set('wallShow', on ? '1' : ''); if (!on) set('wallKey', ''); else if (this.wall(t)) set('wallKey', enc(t)); },
+    wallKey(): string { if (!get('wallShow')) return ''; try { const t = dec(get('wallKey') || ''); return this.wall(t) ? t : ''; } catch { return ''; } },
     wall: (t: string) => { const h = get('wall'); return !!h && !!t && timingSafeEqual(Buffer.from(h), Buffer.from(sha(t))); },
     endSession: (t: string) => { db.prepare('DELETE FROM session WHERE h=?').run(sha(t)); db.prepare('DELETE FROM login WHERE h=?').run(sha(t)); },
     conns: () => (db.prepare('SELECT * FROM conn ORDER BY id').all() as any[]).map(row),

@@ -358,10 +358,14 @@ The camera button at the top right starts a flight past your hosts. Tick **Repea
 
 A read-only tour of your fleet for a TV or a spare monitor: the camera visits every ship, rig and storage host with its live values, and a globe shows network and DNS filters. A new outage interrupts the tour. Problems you have acknowledged do not.
 
-1. In **Admin, Display**, choose **Create link**.
-2. Open the link on the screen and choose **Full screen**. The controls appear when you move the mouse.
+1. In **Admin, Display**, choose **Create links**. You get one link for the fleet and one for the network.
+2. Open a link on the screen and choose **Full screen**. The controls appear when you move the mouse.
 
-Add `&stay=30` to the link to stay 30 seconds at each stop (5 to 600, default 15). The link needs no sign-in, so whoever has it can see host and container names, load and problems. It cannot change anything and cannot open the rest of Homefleet. **Create new link** replaces the old one, **Turn link off** ends access.
+**Network display:** the second link (`&show=network`) stays at the globe and switches between your homelab (UniFi, AdGuard, Pi-hole), your reverse proxies with their routes, and Cloudflare with tunnels and visitors. Parts you have not connected are skipped. It shows the names of your routes and public addresses, never where they lead.
+
+**Always show the links:** normally a link is shown only once, because Homefleet stores just a fingerprint of its key. Turn on **Always show the links here** to see both links at any time. The key is then stored encrypted, and everyone with admin access can see it.
+
+Add `&stay=30` to a link to stay 30 seconds at each stop (5 to 600, default 15). A link needs no sign-in, so whoever has it can see host and container names, route names, load and problems. Both links share one key. It cannot change anything and cannot open the rest of Homefleet. **Create new links** replaces the old ones, **Turn links off** ends access.
 
 **Sounds:** under **Admin → Display** you can turn on a quiet sea and a foghorn for new outages. The horn stays silent during quiet hours, and the display has its own **Mute** button. Browsers play sound only after a click on the page. For a screen without a mouse, start Chrome or Chromium with `--autoplay-policy=no-user-gesture-required`.
 

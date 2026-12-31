@@ -1,8 +1,8 @@
 import type { Engine } from './engine.ts';
 
-/** Zustand für den Wandbildschirm: nur, was dort zu sehen ist. Keine Adressen, Kennungen, Fehlertexte oder Paketlisten. */
+/** Zustand für den Wandbildschirm: nur, was dort zu sehen ist. Keine internen Adressen, Kennungen, Fehlertexte oder Paketlisten. Die Netzwerk-Tour zeigt die Namen der Routen, aber nie ihr Ziel. */
 export function wallState(s: ReturnType<Engine['state']>) {
-  const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]])), svc: { type: string; data: any }[] = [];
+  const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o[k]])), svc: { type: string; name?: string; data: any }[] = [], routes = (l: any[]) => (l || []).slice(0, 60).map((r) => ({ n: r.n, on: !!r.on, bad: !!r.bad }));
   for (const v of s.svc) {
     const d: any = v.data; if (!d) continue;
     if (v.type === 'unifi') svc.push({ type: v.type, data: { off: v.off, clients: d.clients, devices: (d.devices || []).map((x: any) => ({ ...pick(x, ['on', 'role', 'rx', 'tx']), used: (x.ports || []).filter((p: any) => p.on).length })) } });
@@ -10,6 +10,8 @@ export function wallState(s: ReturnType<Engine['state']>) {
     else if (v.type === 'printbuddy') svc.push({ type: v.type, data: { conn: v.id, printers: (d.printers || []).map((x: any) => ({ ...pick(x, ['n', 'state', 'job', 'pct', 'left', 'layer', 'layers', 'nozzle', 'bed']), dev: String(x.id) })) } });
     else if (v.type === 'homeassistant') { if (d.weather) svc.push({ type: v.type, data: { ...(v.off?.includes('weather') ? {} : pick(d.weather, ['temp', 'unit'])), ...(v.off?.includes('sea') ? {} : { st: d.weather.st }), sun: d.sun } }); }
     else if (v.type === 'nut') svc.push({ type: v.type, data: { upses: (d.upses || []).map((x: any) => pick(x, ['n', 'st', 'charge', 'left'])) } });
+    else if (v.type === 'traefik' || v.type === 'npm') { const has = (k: string) => !v.off?.includes(k), z = (d.certs || []).map((x: any) => x.days).filter((x: any) => x != null); svc.push({ type: v.type, name: v.name, data: { routes: has('routes') ? routes(d.routes) : [], cert: has('certs') && z.length ? Math.min(...z) : null } }); }
+    else if (v.type === 'cloudflare') { const has = (k: string) => !v.off?.includes(k); svc.push({ type: v.type, name: v.name, data: { off: v.off, total: has('stats') ? pick(d.total, ['req', 'cached', 'threats', 'visitors']) : { req: 0, cached: 0, threats: 0, visitors: 0 }, hours: has('hist') ? d.hours : [], routes: has('routes') ? routes(d.routes) : [], tunnels: has('tunnels') ? (d.tunnels || []).map((t: any) => pick(t, ['n', 'st'])) : [], countries: has('lands') ? (d.countries || []).slice(0, 10).map((c: any) => pick(c, ['name', 'lat', 'lon', 'req'])) : [] } }); }
     else if (v.type === 'proxmox') svc.push({ type: v.type, data: { storage: (d.storage || []).map((x: any) => pick(x, ['used', 'total'])) } });
   }
   return {

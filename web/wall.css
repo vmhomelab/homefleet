@@ -67,6 +67,11 @@ h1{overflow-wrap:anywhere;font-weight:300;font-size:7rem;line-height:1;letter-sp
   #route{inset:auto 2rem 1.6rem}#route span{font-size:0}#ctl{bottom:1rem;max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center}
 }
 
+/* Netzwerk-Tour: rechts die Wege durch Proxy und Tunnel */
+.globe .col.wide{width:36rem}.globe canvas[data-flow]{margin:0}.globe .col h2{font-size:1.6rem;font-weight:500;margin-bottom:.9rem}.lands .row{grid-template-columns:1fr 12rem 5rem}.from.bad p{color:#ffc09a}
+@media(max-aspect-ratio:1/1){.globe .col.wide{width:auto}.globe canvas[data-flow]{display:block}.globe .lands,.cf .pair .st:nth-child(n+3){display:none}.cf .col>div>h2:first-child{margin-top:1rem}}
+body:has(#view.globe) #hint{right:50%;transform:translateX(50%)}#status{max-width:62rem}
+
 /* Sicherung, Orte, Ton */
 .rig .stats:has(.st:nth-child(4)){gap:1.6rem}.rig .stats:has(.st:nth-child(4)) .st{flex:1;min-width:0}.rig .stats:has(.st:nth-child(4)) b{font-size:4rem}.rig .stats:has(.st:nth-child(4)) i{width:100%}
 .what.bk{color:#ffc09a}.from{max-width:25rem}.from p{display:flex;justify-content:space-between;gap:1.6rem;padding:.4rem 0;border-bottom:1px solid rgba(190,225,232,.16)}.from b{font-weight:400;font-variant-numeric:tabular-nums}.from .off{color:var(--mu)}
