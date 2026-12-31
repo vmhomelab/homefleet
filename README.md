@@ -349,7 +349,7 @@ Under **Admin → Display** you turn the time of day, the storm during outages, 
 
 ### Fly around the fleet
 
-The camera button at the top right starts a flight past your hosts. **Record video** also saves it on your device, as MP4 or WebM depending on the browser. The video shows only the sea, without readings or menus, but the names on containers and VMs are visible. The button is hidden if your system asks for reduced motion.
+The camera button at the top right starts a flight past your hosts. Tick **Repeat until I stop it** to keep the camera flying round after round, until you press **Stop** or Esc. Your browser remembers the choice. **Record video** also saves it on your device, as MP4 or WebM depending on the browser. The video shows only the sea, without readings or menus, but the names on containers and VMs are visible. The button is hidden if your system asks for reduced motion.
 
 ## Wall display
 
