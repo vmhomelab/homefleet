@@ -63,7 +63,13 @@ Click your way in: from the fleet to a ship, and from there into a single contai
 - **Room for the fleet:** hide the top bar with one click, a small handle brings it back.
 - **Time travel:** move a slider to see how the fleet looked at any time in the last 14 days.
 - **Start page:** links to all your services in one place, with search.
+- **Quick search:** press Ctrl+K (Cmd+K on a Mac) to jump to any host, container or page, or to restart something.
+- **Reactions:** rules such as "When Immich is not healthy for 5 minutes, restart it", with a limit per hour.
+- **Expiry dates:** certificates, domains and warranties in one list, with a warning in time.
+- **Logbook:** hardware, purchase date, warranty and changes for every host.
 - **Several users:** give family members an account that can only look.
+- **Second factor:** each user can protect their sign-in with an authenticator app.
+- **Backup in the browser:** save all settings, including credentials, in one encrypted file.
 - **3D printer control:** pause, stop, speed, temperatures, fans, light and smart plugs through Printbuddy.
 - **Ask questions:** with Ollama or Hermes, an assistant answers questions like "What's going on right now?".
 - **Read first, act later:** starting, stopping and pausing only work if you allow them for each connection.
@@ -317,6 +323,37 @@ Open a host to find **Alert limits** and **Maintenance**.
 - **Forecast:** Homefleet works out from its own history when storage will be full, and warns 14 days ahead by default. It needs at least three days of history and storage that grows steadily.
 - **Maintenance:** the host and everything on it stay silent for an hour up to a day, or until you end it. Barrier tape marks it at sea, on every tile and on the wall display. You can also put a single service into maintenance: open it and choose **Maintenance**.
 
+## Logbook and expiry dates
+
+Open a host and choose **Write in logbook** to note its hardware, purchase date, warranty, shop and every change you make. Only administrators see the logbook. It is kept if you remove the host.
+
+**Admin → Expiry dates** lists everything that runs out:
+
+- **On its own:** certificates from Nginx Proxy Manager and Uptime Kuma, Tailscale keys, and the warranties from your logbooks.
+- **Certificates:** add any address. Homefleet reads the date of its certificate twice a day.
+- **Domains:** Homefleet can ask the registry for the date. For this it contacts IANA and the registry of the domain over the internet, and only for domains you add with **Look up the date**. Some registries, such as the one for `.de`, do not publish the date, so enter it by hand.
+- **Other dates:** for example contracts or licenses.
+
+By default, Homefleet warns 14 days ahead for certificates and 30 days ahead for everything else.
+
+## Reactions
+
+Under **Admin → Reactions** you create rules that act without you:
+
+| When | Then |
+| --- | --- |
+| A container or VM is not healthy or stopped | Start, stop or restart a container, VM or CT |
+| A monitor in Uptime Kuma, a host or a service does not respond | Run a script, a scene or a button in Home Assistant |
+| The power fails, if you like only below a battery level | Shut down a Proxmox node |
+| | Restart the power of a PoE port on a UniFi switch |
+
+- **Only what you allow:** the list contains only actions of connections with **Allow actions**, see [Allow actions](#allow-actions).
+- **Limit:** each rule runs at most 1 to 10 times an hour, and all rules together at most 20 times. Then the rule pauses and says so.
+- **Traceable:** every run appears in the event log on the **Services** page. You can also get a message.
+- **Restraint:** rules do nothing during maintenance, for sleeping hosts, while data is missing, or for containers you stopped in Homefleet yourself. A power failure triggers a rule once.
+
+**Shut down a workstation when the power fails:** create a script or button in Home Assistant that shuts it down, for example with HASS.Agent, and allow actions for the Home Assistant connection.
+
 ## Time travel
 
 The clock button at the top right opens a slider for the last 14 days. Orange marks show outages, **Play** runs through the period. Homefleet records the state every 5 minutes and whenever an outage starts or ends, beginning with version 1.5.0. DNS logs, addresses and package lists are not recorded.
@@ -333,6 +370,8 @@ Under **Admin → Users** you add accounts:
 - **Administrator:** may do everything.
 
 The main account `admin` signs in without a name. Changing or removing an account signs it out everywhere.
+
+**Second factor:** each user turns it on for themselves, administrators under **Admin → Security**, everyone else under **Account**. Scan the QR code with an authenticator app and save the eight recovery codes. If someone loses both, an administrator can remove the second factor under **Admin → Users**. For the main account, use [`reset-password`](#help).
 
 ## Sky and sea
 
@@ -374,16 +413,25 @@ Add `&stay=30` to a link to stay 30 seconds at each stop (5 to 600, default 15).
 By default, Homefleet only reads. Allow actions for each connection with **Allow actions**. In addition:
 
 - **Docker:** enable the line `ACTIONS: "1"` for `docker-tor` and run `docker compose up -d`.
-- **Proxmox:** the token needs the `VM.PowerMgmt` permission.
+- **Proxmox:** the token needs the `VM.PowerMgmt` permission. Shutting down a whole node in a reaction also needs `Sys.PowerMgmt`.
+- **Home Assistant:** reactions can then run your scripts, scenes and buttons. Nothing else is switched.
 - **Printbuddy:** if sign-in is turned on there, the API key also needs permission to control printers. This also covers smart plugs that are assigned to a printer there. Turning off a plug during a print, stopping a print and heating an idle printer ask for confirmation.
 
 Homefleet only shows updates. You install them in Patchhaven.
 
 ## Assistant
 
-With **Ollama**, everything stays at home. For each question the model receives the current state: hosts, containers, outages, updates and the event log. It does not receive keys, addresses or container logs, and it cannot trigger any actions. Answers are in English, like the interface. Ask for another language in your question if you want one.
+With **Ollama**, everything stays at home. For each question the model receives the current state: hosts, containers, outages, updates and the event log. It does not receive keys, addresses or container logs, unless you turn on the search for causes, and it cannot trigger any actions. Answers are in English, like the interface. Ask for another language in your question if you want one.
 
 **Hermes** is an agent with its own tools, including a terminal depending on its configuration. You limit what it may do in Hermes itself.
+
+### Search for causes
+
+Off by default. Turn it on at the bottom of the **Assistant** page, and every problem gets a **Find cause** button. The model then also receives the log of the affected container, the events before the problem and your logbook of the host.
+
+- **Stays at home:** only Ollama at a private address is used, and never one of its cloud models. Hermes gets this data only if you allow it separately.
+- **Logs can contain secrets:** Homefleet removes passwords and keys it recognizes, but cannot find all of them.
+- **Answers only:** the model suggests, you decide. It cannot switch anything.
 
 ## Security
 
@@ -394,7 +442,9 @@ With **Ollama**, everything stays at home. For each question the model receives 
 
 ## Back up your data
 
-All data lives in the `homefleet-data` volume. It also contains `secret.key`, which encrypts the credentials, so treat the backup like a password.
+**Settings only:** under **Admin → Security**, **Back up settings** saves connections with their credentials, hosts, users, notifications, reactions, logbooks and all other settings in one file. It is always encrypted with a password you choose, and nobody can open it without that password. **Restore settings** first shows what is inside. The password and second factor of the main account are not part of a restore.
+
+**Everything, including history:** all data lives in the `homefleet-data` volume. It also contains `secret.key`, which encrypts the credentials, so treat the backup like a password.
 
 ```bash
 docker compose stop homefleet
@@ -428,7 +478,7 @@ docker compose exec homefleet node src/main.ts reset-password
 docker compose restart homefleet
 ```
 
-The log then shows a new setup code. Your connections are kept.
+The log then shows a new setup code. Your connections are kept. This also removes the second factor of the main account.
 
 </details>
 

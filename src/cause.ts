@@ -20,7 +20,7 @@ const cloudy = (m: { name: string; remote_host?: string; remote_model?: string }
 
 /** Welches Modell darf ran? Ohne passendes steht der Grund im Fehler. */
 export async function choose(store: Store, conns: Conn[]): Promise<{ c: Conn; model: string }> {
-  const set = readCause(store); if (!set.on) throw new Error('The search for causes is turned off. You can turn it on under Admin, Reactions.'); const l = conns.filter((c) => c.enabled); let why = 'No Ollama is connected.';
+  const set = readCause(store); if (!set.on) throw new Error('The search for causes is turned off. You can turn it on on the Assistant page.'); const l = conns.filter((c) => c.enabled); let why = 'No Ollama is connected.';
   for (const c of l.filter((x) => x.type === 'ollama')) {
     if (!(await local(c.url))) { why = `${c.name} is not on your own network.`; continue; } let m: any[]; try { m = (await call(c, '/api/tags', { headers: aiKey(c) })).models; } catch { why = `${c.name} is not reachable.`; continue; }
     // Ollama reicht manche Modelle an seine eigene Cloud weiter. Die zählen nicht als lokal.

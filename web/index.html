@@ -14,6 +14,8 @@
 <link rel="modulepreload" href="three.js">
 <link rel="modulepreload" href="interior.js">
 <link rel="modulepreload" href="stations.js">
+<link rel="modulepreload" href="extras.js">
+<link rel="modulepreload" href="search.js">
 </head>
 <body data-view="overview" class="gate">
 <div id="stage">
@@ -25,8 +27,9 @@
 
 <header>
   <a class="logo" href="#overview" aria-label="Homefleet, to overview"><svg aria-hidden="true" viewBox="0 0 44 22"><path d="M22 20L2 6h12l8 7 8-7h12zM22 9l-6-5h12z"/></svg><span>Homefleet</span></a>
-  <nav aria-label="Main menu"><a href="#overview">Overview</a><a href="#start">Start</a><a href="#services">Services</a><a href="#network">Network</a><a href="#energy">Energy</a><a class="adm" href="#assistant">Assistant</a><a class="adm" href="#admin">Admin</a></nav>
+  <nav aria-label="Main menu"><a href="#overview">Overview</a><a href="#start">Start</a><a href="#services">Services</a><a href="#network">Network</a><a href="#energy">Energy</a><a class="adm" href="#assistant">Assistant</a><a class="adm" href="#admin">Admin</a><a class="rdr" href="#account">Account</a></nav>
   <div class="tools">
+    <button id="b-find" title="Search (Ctrl+K)" aria-label="Search" aria-keyshortcuts="Control+K"><svg viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.500"/><path d="M13.200 13.200L17 17"/></svg></button>
     <button id="b-scan" title="Start check" aria-label="Start check"><svg viewBox="0 0 20 20"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M3 10h14"/></svg></button>
     <button id="b-xray" title="X-ray view" aria-label="X-ray view" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M10 2l7 4v8l-7 4-7-4V6zM3 6l7 4 7-4M10 10v8"/></svg></button>
     <button id="b-names" title="Show names" aria-label="Show names" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M3 4h7l7 7-6 6-8-8zM6.500 7.500v.01"/></svg></button>
@@ -87,6 +90,7 @@
 <aside id="drawer" hidden aria-label="Service details"></aside>
 <p id="note" role="status"></p>
 <section id="gate" hidden></section>
+<dialog id="find" aria-label="Search"><input type="text" role="combobox" aria-expanded="true" aria-controls="find-l" aria-autocomplete="list" aria-label="Search hosts, containers and actions" placeholder="Host, container or action" autocomplete="off" autocapitalize="off" spellcheck="false"><div id="find-l" role="listbox" aria-label="Results"></div><p class="none" hidden>Nothing matches.</p></dialog>
 <div id="toast" role="status"></div>
 <script type="module" src="app.js"></script>
 </body>
