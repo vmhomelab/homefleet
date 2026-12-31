@@ -36,7 +36,11 @@ const RULE = `You are the assistant of a homelab dashboard. Always answer in Eng
 const LANG = '\n\n(Answer in English unless this message explicitly asks for another language.)';
 export async function* ask(c: Conn, models: string[], e: Engine, events: any[], chat: { role: string; content: string }[], signal: AbortSignal): AsyncGenerator<string> {
   const model = c.opt.model || models[0]; if (!model) throw new Error('No model found.');
-  const messages = [{ role: 'system', content: RULE + '\n\nStatus report as JSON:\n' + brief(e, events) }, ...chat.map((m, i) => (i === chat.length - 1 && m.role === 'user' ? { ...m, content: m.content + LANG } : m))], ol = c.type === 'ollama';
+  yield* talk(c, model, [{ role: 'system', content: RULE + '\n\nStatus report as JSON:\n' + brief(e, events) }, ...chat.map((m, i) => (i === chat.length - 1 && m.role === 'user' ? { ...m, content: m.content + LANG } : m))], signal);
+}
+/** Schickt ein Gespräch an das Modell und reicht die Antwort stückweise weiter. */
+export async function* talk(c: Conn, model: string, messages: { role: string; content: string }[], signal: AbortSignal): AsyncGenerator<string> {
+  const ol = c.type === 'ollama';
   const res = await open(c, ol ? '/api/chat' : '/v1/chat/completions', { method: 'POST', timeout: 240_000, headers: aiKey(c), body: { model, messages, stream: true, ...(ol ? { options: { num_ctx: 16384 } } : {}) } });
   signal.addEventListener('abort', () => res.destroy()); if (res.statusCode !== 200) { res.resume(); throw new Error(explain(new HttpError(res.statusCode || 0, ''))); }
   let buf = '', n = 0; res.setEncoding('utf8');

@@ -38,11 +38,12 @@ export function openStore(dir: string, envKey?: string) {
   const crypt = (p: string) => { const s = randomBytes(16); return s.toString('base64') + ':' + scryptSync(p, s, 64).toString('base64'); }, DUMMY = crypt(randomBytes(9).toString('hex'));
   const fits = (p: string, v: string) => { const [s, h] = v.split(':'); return timingSafeEqual(Buffer.from(h, 'base64'), scryptSync(p, Buffer.from(s, 'base64'), 64)); };
   const row = (r: any): Conn => { let secret = ''; try { secret = dec(r.secret); } catch { console.error(`Key of “${r.name}” cannot be read. Did secret.key or APP_KEY change?`); } return { ...r, secret, insecure: !!r.insecure, actions: !!r.actions, enabled: !!r.enabled, opt: JSON.parse(r.opt) }; };
+  const unset = (k: string) => { db.prepare('DELETE FROM kv WHERE k=?').run(k); };
   return {
-    get, set, seal: enc, unseal: (t: string) => { try { return dec(t); } catch { console.error('Saved notification channels cannot be read. Did secret.key or APP_KEY change?'); return ''; } }, close: () => db.close(),
+    get, set, unset, seal: enc, unseal: (t: string) => { try { return dec(t); } catch { console.error('Saved notification channels cannot be read. Did secret.key or APP_KEY change?'); return ''; } }, close: () => db.close(),
     hasPassword: () => !!get('pw'),
     setPassword(p: string, name = MAIN) { if (name === MAIN) { set('pw', crypt(p)); db.exec('DELETE FROM session'); } else { db.prepare('UPDATE user SET pw=? WHERE name=?').run(crypt(p), name); db.prepare('DELETE FROM login WHERE usr=?').run(name); } },
-    clearPassword() { db.exec("DELETE FROM kv WHERE k='pw'; DELETE FROM session; DELETE FROM login"); },
+    clearPassword() { db.exec("DELETE FROM kv WHERE k='pw' OR k='2fa:admin'; DELETE FROM session; DELETE FROM login"); },
     checkPassword(p: string, name = MAIN) { return !!this.signIn(name, p); },
     /** Prüft Name und Passwort. Unbekannte Namen dauern genauso lange wie bekannte. */
     signIn(name: string, p: string): User | null { if (!name || name.toLowerCase() === MAIN) { const h = get('pw'); return h && fits(p, h) ? { name: MAIN, role: 'admin' } : null; } const u = db.prepare('SELECT * FROM user WHERE name=?').get(name) as any, ok = fits(p, u?.pw || DUMMY); return u && ok ? { name: u.name, role: u.role } : null; },
@@ -51,7 +52,18 @@ export function openStore(dir: string, envKey?: string) {
     users: () => (db.prepare('SELECT name, role FROM user ORDER BY name').all() as any[]).map((u): User => ({ name: u.name, role: u.role })),
     /** Ohne Passwort bleibt das alte. Jede Änderung beendet die Sitzungen dieses Benutzers. */
     saveUser(name: string, role: string, p: string) { if (p) db.prepare('INSERT INTO user VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET pw=excluded.pw, role=excluded.role').run(name, crypt(p), role); else db.prepare('UPDATE user SET role=? WHERE name=?').run(role, name); db.prepare('DELETE FROM login WHERE usr=?').run(name); },
-    dropUser(name: string) { db.prepare('DELETE FROM user WHERE name=?').run(name); db.prepare('DELETE FROM login WHERE usr=?').run(name); },
+    dropUser(name: string) { db.prepare('DELETE FROM user WHERE name=?').run(name); unset('2fa:' + name.toLowerCase()); db.prepare('DELETE FROM login WHERE usr=?').run(name); },
+    /** Meldet einen Benutzer überall ab. */
+    endAll(name: string) { if (name === MAIN) db.exec('DELETE FROM session'); else db.prepare('DELETE FROM login WHERE usr=?').run(name); },
+    // Für die Sicherung: Benutzer samt Fingerabdruck des Passworts. Eingespielt wird alles oder nichts.
+    dumpUsers: () => db.prepare('SELECT name, pw, role FROM user ORDER BY name').all().map((u: any) => ({ name: u.name, pw: u.pw, role: u.role })) as { name: string; pw: string; role: string }[],
+    restore(d: { conns: Conn[]; hosts: OwnHost[]; users: { name: string; pw: string; role: string }[]; kv: Record<string, string | null> }) {
+      db.exec('BEGIN IMMEDIATE'); try {
+        db.exec("DELETE FROM conn; DELETE FROM host; DELETE FROM user; DELETE FROM login; DELETE FROM kv WHERE k LIKE '2fa:%' AND k<>'2fa:admin'");
+        for (const c of d.conns) db.prepare('INSERT INTO conn(id,type,name,url,user,secret,insecure,actions,enabled,every,opt) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(c.id, c.type, c.name, c.url, c.user, enc(c.secret), +c.insecure, +c.actions, +c.enabled, c.every, JSON.stringify(c.opt));
+        for (const h of d.hosts) db.prepare('INSERT INTO host(id,type,kind,chk,on_) VALUES(?,?,?,?,?)').run(h.id, h.type, h.kind, h.check, h.on); for (const u of d.users) db.prepare('INSERT INTO user VALUES(?,?,?)').run(u.name, u.pw, u.role); for (const [k, v] of Object.entries(d.kv)) if (v === null) unset(k); else set(k, v); db.exec('COMMIT');
+      } catch (e) { db.exec('ROLLBACK'); throw e; }
+    },
     // Archiv für die Zeitreise
     snap(ts: number, v: Uint8Array) { db.prepare('INSERT OR REPLACE INTO snap VALUES(?,?)').run(ts, v); },
     past: (at: number) => db.prepare('SELECT ts, v FROM snap WHERE ts<=? ORDER BY ts DESC LIMIT 1').get(at) as { ts: number; v: Uint8Array } | undefined,

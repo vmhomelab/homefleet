@@ -50,7 +50,7 @@ export const docker: Plugin = {
 const pve = (c: Conn) => ({ authorization: `PVEAPIToken=${c.user}=${c.secret}` });
 export const proxmox: Plugin = {
   type: 'proxmox', name: 'Proxmox VE', group: 'host', example: 'https://192.168.1.10:8006', user: 'Token ID, e.g. homefleet@pve!dashboard', secret: 'Token secret', hint: 'The token needs the PVEAuditor role on “/”. Each node becomes an oil rig.',
-  acts: 'Start, shut down and restart VMs and CTs (the token then needs VM.PowerMgmt)',
+  acts: 'Start, shut down and restart VMs and CTs (the token then needs VM.PowerMgmt). Reactions can also shut down a whole node, which needs Sys.PowerMgmt',
   async poll(c, mem) {
     const meter: Meter = new Map(), res = (await call(c, '/api2/json/cluster/resources', { headers: pve(c) })).data as any[], problems: Problem[] = [];
     const nodes = res.filter((x) => x.type === 'node'); if (!nodes.length) throw new Error('The token cannot see any nodes. Is the PVEAuditor role on “/” missing?');
@@ -76,7 +76,7 @@ export const proxmox: Plugin = {
     const seen = new Set<string>(), storage = res.filter((x) => x.type === 'storage' && x.maxdisk && !(x.shared && seen.has(x.storage)) && seen.add(x.storage)).map((x) => ({ n: x.storage, node: x.shared ? '' : x.node, used: x.disk || 0, total: x.maxdisk }));
     return { hosts, problems, data: { backups: backups.slice(0, 40), storage, guests, running } };
   },
-  async act(c, _m, name, id) { const m = /^([\w.-]+)\/(qemu|lxc)\/(\d+)$/.exec(id), a = ({ start: 'start', stop: 'shutdown', restart: 'reboot' } as any)[name]; if (!m || !a) throw new Error('Unknown action.'); await call(c, `/api2/json/nodes/${m[1]}/${m[2]}/${m[3]}/status/${a}`, { method: 'POST', headers: pve(c), timeout: 20_000 }); }
+  async act(c, _m, name, id) { const n = name === 'shutdown' && /^node\/([\w.-]+)$/.exec(id); if (n) return void (await call(c, `/api2/json/nodes/${n[1]}/status`, { method: 'POST', headers: pve(c), form: { command: 'shutdown' }, timeout: 20_000 })); const m = /^([\w.-]+)\/(qemu|lxc)\/(\d+)$/.exec(id), a = ({ start: 'start', stop: 'shutdown', restart: 'reboot' } as any)[name]; if (!m || !a) throw new Error('Unknown action.'); await call(c, `/api2/json/nodes/${m[1]}/${m[2]}/${m[3]}/status/${a}`, { method: 'POST', headers: pve(c), timeout: 20_000 }); }
 };
 
 // ---------- Beszel: Messwerte für alle Hosts

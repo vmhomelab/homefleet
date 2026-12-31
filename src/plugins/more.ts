@@ -9,9 +9,11 @@ const nas = (c: Conn, info: string, pools: { id: string; n: string; used: number
 
 // ---------- Home Assistant
 const CLS: Record<string, string> = { temperature: 'climate', humidity: 'climate', power: 'power', energy: 'energy', carbon_dioxide: 'air', pm25: 'air', pm10: 'air', volatile_organic_compounds: 'air', battery: 'battery' }, OPEN = ['door', 'window', 'garage_door', 'opening'], DANGER: Record<string, string> = { smoke: 'reports smoke', gas: 'reports gas', carbon_monoxide: 'reports carbon monoxide', moisture: 'reports water' };
+const HA_RUN = /^(script|scene|button|input_button)\.[a-z0-9_]+$/;
 export const homeassistant: Plugin = {
   type: 'homeassistant', name: 'Home Assistant', group: 'dienst', example: 'http://192.168.1.20:8123', secret: 'Long-lived access token', opts: [{ key: 'only', label: 'Only sensors whose name contains', placeholder: 'empty = automatic, e.g. kitchen, solar' }],
   hint: 'You can create the token in your Home Assistant profile under Security. Without a filter, Homefleet picks temperature, humidity, power, energy, air quality, batteries, doors, windows and the weather.',
+  acts: 'Reactions can run scripts and scenes and press buttons, for example to shut down a computer. There are no switches for this in the fleet',
   async poll(c, mem) {
     if (mem.cc === undefined || Date.now() - mem.ccAt > 36e5) { mem.cc = String((await call(c, '/api/config', { headers: { authorization: 'Bearer ' + c.secret } }).catch(() => null))?.country || ''); mem.ccAt = Date.now(); }
     const l = await call<any[]>(c, '/api/states', { headers: { authorization: 'Bearer ' + c.secret }, timeout: 20_000, max: 40_000_000 }); if (!Array.isArray(l)) throw new Error('The response does not look like Home Assistant.');
@@ -23,9 +25,11 @@ export const homeassistant: Plugin = {
       if (dom === 'binary_sensor' && OPEN.includes(cl)) items.push({ id: e.entity_id, n, g: 'open', v: e.state === 'on' ? 'Open' : 'Closed', on: e.state === 'on' });
       else if (dom === 'sensor' && (CLS[cl] || hit)) { let v: any = num(e.state), u = clip(a.unit_of_measurement, 12); if (cl === 'power' && u === 'kW' && v != null) { v *= 1000; u = 'W'; } const g = CLS[cl] || 'other'; if (v == null && g !== 'other') continue; items.push({ id: e.entity_id, n, g, v: v ?? clip(e.state, 40), u }); if (g === 'battery' && v <= 10) problems.push({ key: `ha:${c.id}:${e.entity_id}`, sev: 1, src: 'Home Assistant', text: `${n} is at ${Math.round(v)}%` }); }
     }
+    const acts = c.actions ? l.filter((e) => HA_RUN.test(e.entity_id) && e.state !== 'unavailable').slice(0, 300).map((e) => ({ id: e.entity_id, n: clip(e.attributes?.friendly_name || e.entity_id, 60) })) : undefined;
     const w = l.find((e) => e.entity_id.startsWith('weather.') && e.state !== 'unavailable'), sun = l.find((e) => e.entity_id === 'sun.sun'), max: Record<string, number> = {};
-    return { problems, keep: [{ k: 'home', cc: mem.cc }], data: { items: items.filter((i) => (max[i.g] = (max[i.g] || 0) + 1) <= 80), total: l.length, lights: l.filter((e) => e.entity_id.startsWith('light.') && e.state === 'on').length, weather: w ? { st: w.state, temp: num(w.attributes?.temperature), unit: clip(w.attributes?.temperature_unit || '°C', 4), hum: num(w.attributes?.humidity), wind: num(w.attributes?.wind_speed), windUnit: clip(w.attributes?.wind_speed_unit || 'km/h', 6) } : null, night: sun ? sun.state === 'below_horizon' : null, sun: typeof sun?.attributes?.elevation === 'number' ? { el: sun.attributes.elevation, az: num(sun.attributes.azimuth) } : null } };
-  }
+    return { problems, keep: [{ k: 'home', cc: mem.cc }], data: { acts, items: items.filter((i) => (max[i.g] = (max[i.g] || 0) + 1) <= 80), total: l.length, lights: l.filter((e) => e.entity_id.startsWith('light.') && e.state === 'on').length, weather: w ? { st: w.state, temp: num(w.attributes?.temperature), unit: clip(w.attributes?.temperature_unit || '°C', 4), hum: num(w.attributes?.humidity), wind: num(w.attributes?.wind_speed), windUnit: clip(w.attributes?.wind_speed_unit || 'km/h', 6) } : null, night: sun ? sun.state === 'below_horizon' : null, sun: typeof sun?.attributes?.elevation === 'number' ? { el: sun.attributes.elevation, az: num(sun.attributes.azimuth) } : null } };
+  },
+  async act(c, _m, name, id) { const m = name === 'run' && HA_RUN.exec(id); if (!m) throw new Error('Unknown action.'); await call(c, `/api/services/${m[1]}/${m[1].endsWith('button') ? 'press' : 'turn_on'}`, { method: 'POST', headers: { authorization: 'Bearer ' + c.secret }, body: { entity_id: id }, timeout: 20_000 }); }
 };
 
 // ---------- USV über NUT: Klartext-Protokoll, eine Zeile je Wert

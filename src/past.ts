@@ -27,9 +27,9 @@ export const scrub = (t: string) => t.replace(PRIVATE, '…');
 /** Ansicht für Konten, die nur lesen: ohne Adressen, Fehlertexte und das Surfverhalten einzelner Geräte. */
 export function forReader(s: any) {
   return {
-    ...s, hosts: s.hosts.map((h: any) => ({ ...h, can: undefined, wake: undefined })),
+    ...s, cause: undefined, hosts: s.hosts.map((h: any) => ({ ...h, can: undefined, wake: undefined })),
     problems: s.problems.map((p: any) => ({ ...p, text: p.key.startsWith('conn:') ? 'No connection to ' + (s.svc.find((v: any) => 'conn:' + v.id === p.key)?.name || p.src) : scrub(p.text) })),
-    svc: s.svc.map((v: any) => { const d = v.data && { ...v.data }; if (d && (v.type === 'adguard' || v.type === 'pihole')) for (const k of ['log', 'topClients', 'topBlocked']) if (d[k]) d[k] = []; if (d && Array.isArray(d.peers)) d.peers = d.peers.map(({ ip: _i, ...p }: any) => p); if (d && v.type === 'unifi') d.devices = d.devices.map(({ ip: _i, ...x }: any) => x); if (d && (v.type === 'traefik' || v.type === 'npm' || v.type === 'cloudflare')) d.routes = d.routes?.map((r: any) => ({ ...r, to: '' }));
+    svc: s.svc.map((v: any) => { const d = v.data && { ...v.data }; if (d && (v.type === 'adguard' || v.type === 'pihole')) for (const k of ['log', 'topClients', 'topBlocked']) if (d[k]) d[k] = []; if (d?.acts) delete d.acts; if (d && Array.isArray(d.peers)) d.peers = d.peers.map(({ ip: _i, ...p }: any) => p); if (d && v.type === 'unifi') d.devices = d.devices.map(({ ip: _i, ...x }: any) => x); if (d && (v.type === 'traefik' || v.type === 'npm' || v.type === 'cloudflare')) d.routes = d.routes?.map((r: any) => ({ ...r, to: '' }));
       return { ...v, url: '', can: false, error: v.error ? 'No connection' : '', data: d }; })
   };
 }

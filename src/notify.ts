@@ -74,6 +74,8 @@ export function createNotifier(store: Store, t: { minute?: number; gone?: number
     },
     /** Fertige oder abgebrochene Drucke */
     print(printer: string, job: string, ok: boolean) { if (!set.prints || !channels.some((c) => c.enabled)) return; const m: Msg = { sev: ok ? 0 : 2, title: `${printer}: print ${ok ? 'finished' : 'failed'}`, text: job || 'Unnamed print' }; if (night(0)) later = [...later, m].slice(-20); else all(m); },
+    /** Einzelne Nachricht, etwa von einer Reaktion. In der Ruhezeit wartet sie. */
+    say(sev: number, title: string, text: string) { if (stopped || !channels.some((c) => c.enabled)) return; const m: Msg = { sev, title, text }; if (night(sev)) later = [...later, m].slice(-20); else all(m); },
     /** Zeit für den Wochenbericht? War Homefleet zur eingestellten Zeit aus, kommt er später am selben Tag. */
     due() { if (!set.week || !channels.some((c) => c.enabled && (!set.wto || c.id === set.wto))) return false; const c = clock(Date.now(), set.tz), d = dayOf(Date.now(), set.tz); if (c.wd !== set.wday || c.t < set.wtime || store.get('reported') === d) return false; store.set('reported', d); return true; },
     report(m: Msg) { const l = channels.filter((c) => c.enabled && (!set.wto || c.id === set.wto)); l.forEach((c) => push(c, m)); return l.length; },
