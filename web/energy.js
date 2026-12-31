@@ -1,6 +1,6 @@
 // Energieansicht: Woher der Strom kommt und wer ihn verbraucht. Die Szene hat eine eigene Leinwand und entsteht erst beim ersten Besuch.
 import * as T from './three.js';
-import { LEVELS, MAX, QUAL, SNOW, atmosphere, bake, box, build, cyl, float, hullGeo, makeSea, pack, seaMesh, shader, strut, sunAt, toss } from './scene.js';
+import { LEVELS, MAX, QUAL, SNOW, atmosphere, bake, box, build, cyl, float, gapOf, hullGeo, makeSea, pack, seaMesh, shader, strut, sunAt, toss } from './scene.js';
 import { finalPass } from './effects.js';
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), COL = { sun: '#d9a01e', bat: '#1fa678', grid: '#4f8fe0' }, SEEN = 12;
 
@@ -19,15 +19,13 @@ export function say(f, kw) {
   if (g < -near) return s > 60 ? `The sun covers it all, and ${kw(g)} goes back to the grid` : `${kw(g)} goes back to the grid`; if (g < near) return s >= f.use ? (b < -near ? 'The sun covers it all and fills the battery' : 'The sun covers it all') : s > 60 && b > near ? 'Sun and battery cover it all' : s > 60 ? 'The sun covers almost everything' : 'The battery covers it all';
   return s > 60 && b > near ? `Sun and battery help, the grid adds ${kw(g)}` : s > 60 ? `The sun helps, the grid adds ${kw(g)}` : b > near ? `The battery helps, the grid adds ${kw(g)}` : `Running on grid power: ${kw(g)}`;
 }
-// Ein Host ist für die Aufstellung eine Kette von Kreisen entlang seiner Längsachse.
-const chain = (o) => { const n = Math.max(1, Math.ceil(o.hz / o.hx)), e = Math.max(0, o.hz - o.hx); return Array.from({ length: n }, (_, i) => { const t = n === 1 ? 0 : -e + (2 * e * i) / (n - 1); return { x: o.x + Math.sin(o.r) * t, z: o.z + Math.cos(o.r) * t, r: Math.max(o.hx, n === 1 ? o.hz : 0) }; }); };
-export const apart = (a, b) => Math.min(...chain(a).flatMap((p) => chain(b).map((q) => Math.hypot(p.x - q.x, p.z - q.z) - p.r - q.r)));
+export const apart = (a, b) => gapOf({ ...a, rot: a.r }, { ...b, rot: b.r });
 /** Sucht für jeden Verbraucher den besten freien Platz vor der Umspannplattform. Große zuerst, damit die kleinen die Lücken füllen. */
 export function arrange(list) {
   const turn = { docker: 0.8, proxmox: 0.25, storage: 0.4 }, set = [{ x: 0, z: 0, r: 0, hx: 4.6, hz: 4.2 }], out = new Map();
   for (const o of [...list].sort((a, b) => b.hx * b.hz - a.hx * a.hz || (a.id < b.id ? -1 : 1))) {
     let best = null, top = 1e9; for (let z = 3; z < 80; z += 1.5) for (let x = -34; x <= 34; x += 1.5) {
-      const c = Math.hypot(x * 0.86, (z - 5) * 1.3) + (x > 0 ? 0.3 : 0); if (c >= top) continue; const p = { ...o, x, z, r: (x < 0 ? 1 : -1) * (turn[o.type] || 0) }; if (set.some((q) => apart(p, q) < 1.7)) continue;
+      const c = Math.hypot(x * 0.86, (z - 5) * 1.3) + (x > 0 ? 0.3 : 0); if (c >= top) continue; const p = { ...o, x, z, r: (x < 0 ? 1 : -1) * (turn[o.type] || 0) }; if (set.some((q) => apart(p, q) < 4.5)) continue;
       // Ein Kabel soll nicht unter einem anderen Host verschwinden.
       let hid = 0; for (const q of set.slice(1)) for (let k = 0.3; k < 0.8; k += 0.1) if (Math.hypot(x * k - q.x, z * k - q.z) < q.hx) hid = 5; if (c + hid < top) { top = c + hid; best = p; }
     } if (best) { set.push(best); out.set(o.id, best); }

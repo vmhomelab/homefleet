@@ -50,3 +50,8 @@ test('Schnittstelle: Werte von jetzt, Aufzeichnung und Rechte', async () => {
   const n = app.store.flows(0, 9e15)[0].v; await api('/api/fleet', { energy: { house: id(/House/).replace(/\w+$/, 'gibtsnicht') } }); app.engine.sample(); assert.equal(app.store.flows(0, 9e15)[0].v, n); assert.deepEqual((await api('/api/energy')).j.now.miss, ['house']);
   await api('/api/user', { name: 'gast', role: 'read', password: 'auch-ein-langes' }); const g = (await as('', '/api/login', { name: 'gast', password: 'auch-ein-langes' })).c; assert.equal((await as(g, '/api/energy')).s, 200); assert.equal((await as('', '/api/energy')).s, 401);
 });
+test('Abstand: Hosts mit vielen Containern stoßen nirgends an', async () => {
+  const { gapOf, spread } = (await import('../web/scene.js' as string)) as any, box = (x: number, z: number, hx: number, hz: number, rot = 0) => ({ x, z, hx, hz, rot });
+  assert.equal(gapOf(box(0, 0, 2, 2), box(10, 0, 2, 2)), 6); assert.equal(gapOf(box(0, 0, 2, 9), box(1, 3, 2, 2, 0.7)), 0); assert.equal(gapOf(box(0, 0, 1, 9, Math.PI / 2), box(0, 3, 1, 1)).toFixed(3), '1.000'); assert.equal(gapOf(box(0, 0, 9, 1), box(0, 0, 1, 9)), 0);
+  const l = Array.from({ length: 20 }, (_, i) => (i < 6 ? box(i * 3, 0, 3.3, 12.5, -0.42) : i < 10 ? box(i, 5, 4, 7.3, -0.12) : box(-i, 2, 2.6, 2.6))), old = box(0, 0, 3, 3), r = spread(l, [old]); for (let i = 0; i < r.length; i++) { assert.ok(gapOf(r[i], old) >= 5); for (let k = 0; k < i; k++) assert.ok(gapOf(r[i], r[k]) >= 5); } assert.deepEqual([old.x, old.z], [0, 0]);
+});

@@ -266,6 +266,24 @@ function toss(g, keep) { g.userData.units?.forEach((c) => { if (!c.shut.parent) 
 // Liegeplätze: u nach rechts, v zum Betrachter hin
 const SLOT = [[-11, 9], [10, 11], [-17, -9], [14, -10], [0, -3], [-5, -21], [3, -14], [-8, -7], [8, 1], [-1, 10], [-28, 2], [27, 1], [-1, 24], [31, -14], [-34, -14], [16, -26], [-20, -28], [2, 24], [38, 6], [-38, 14], [34, -28], [-38, -24]];
 const AZ = 0.72, rx = [Math.cos(AZ), -Math.sin(AZ)], fx = [Math.sin(AZ), Math.cos(AZ)];
+// ---------- Abstand: Jeder Host ist von oben ein gedrehtes Rechteck { x, z, rot, hx, hz }.
+const corners = (o) => { const s = Math.sin(o.rot), c = Math.cos(o.rot); return [[1, 1], [1, -1], [-1, -1], [-1, 1]].map(([a, b]) => [o.x + a * o.hx * c + b * o.hz * s, o.z - a * o.hx * s + b * o.hz * c]); };
+/** Freies Wasser zwischen zwei Hosts, 0 bei Berührung */
+export function gapOf(a, b) {
+  const near = (o, l) => { const s = Math.sin(o.rot), c = Math.cos(o.rot); return Math.min(...l.map(([x, z]) => Math.hypot(Math.max(0, Math.abs((x - o.x) * c - (z - o.z) * s) - o.hx), Math.max(0, Math.abs((x - o.x) * s + (z - o.z) * c) - o.hz)))); };
+  const A = corners(a), B = corners(b), axes = [a.rot, a.rot + Math.PI / 2, b.rot, b.rot + Math.PI / 2], apart = axes.some((r) => { const s = Math.sin(r), c = Math.cos(r), p = A.map(([x, z]) => x * s + z * c), q = B.map(([x, z]) => x * s + z * c); return Math.max(...p) < Math.min(...q) || Math.max(...q) < Math.min(...p); });
+  return apart ? Math.min(near(a, B), near(b, A)) : 0;
+}
+/** Setzt jeden aus list auf den freien Platz, der seinem Wunschplatz am nächsten liegt. set steht schon und bleibt stehen. */
+export function spread(list, set = [], gap = 5) {
+  const put = [...set], wide = (o) => Math.hypot(o.hx, o.hz); for (const o of [...list].sort((a, b) => b.hx * b.hz - a.hx * a.hz)) {
+    const free = (x, z) => { const p = { ...o, x, z }; return put.every((q) => { const d = Math.hypot(x - q.x, z - q.z); return d >= wide(o) + wide(q) + gap || (d >= Math.min(o.hx, o.hz) + Math.min(q.hx, q.hz) + gap && gapOf(p, q) >= gap); }); }; let best = [o.x, o.z];
+    look: for (let r = 0; r < 160; r++) { const n = r ? Math.ceil(r * 6.3) : 1; for (let i = 0; i < n; i++) { const w = i / n * 2 * Math.PI, x = o.x + Math.cos(w) * r, z = o.z + Math.sin(w) * r; if (free(x, z)) { best = [x, z]; break look; } } }
+    [o.x, o.z] = best; put.push(o);
+  } return list;
+}
+/** Platzbedarf samt Schwimmdock, Gerüst und Rettungsboot, damit später nichts verrücken muss */
+export const footOf = (o, type, x, z, rot) => ({ x, z, rot, hx: o.hx + (type === 'docker' ? 1.4 : type === 'proxmox' ? 2 : 0.4), hz: o.hz + (type === 'proxmox' ? 1.6 : 0.3) });
 const TURN = { docker: -0.42, proxmox: -0.12, storage: -0.3, network: 0.1, device: -0.1 };
 
 // Grafikstufen: Bildpunkte, Kantenglättung, Leuchten und Abstand zwischen zwei Bildern (bewegt, in Ruhe) in ms
@@ -438,15 +456,23 @@ export function createScene(canvas, opt) {
 
   const world = createWorld(scene, sea), moved = createTracker(), ferries = [], rides = []; let mood = {}, trip = null;
   const items = new Map(); let lines = [], list = [];
-  const HOME = { az: AZ, el: 0.52, r: 60, x: 0, y: 0, z: 0 }, view = { ...HOME }, goal = { ...HOME }; let fly = null, loc = { h: '', u: '' }, w = 2, h = 2, narrow = false;
+  const HOME = { az: AZ, el: 0.52, r: 60, x: 0, y: 0, z: 0 }, view = { ...HOME }, goal = { ...HOME }; let framed, fly = null, loc = { h: '', u: '' }, w = 2, h = 2, narrow = false;
   // Die Weltkugel steht weit hinter der Flotte über dem Wasser. Sie entsteht erst beim ersten Besuch.
   const GX = -Math.sin(AZ) * 190, GZ = -Math.cos(AZ) * 190, GLOBE = { az: AZ, el: 0.09, r: 34, x: GX, y: 6.6, z: GZ }; let ball = null, net = false, turn = -0.95;
   // Abstand so, dass die Kugel samt Ring zwischen die Karten links und rechts passt
   const fitBall = () => { GLOBE.r = narrow || w < 1000 ? 34 : clamp(25.7 * h / Math.max(200, w - 48 - 2 * clamp(w * 0.26, 290, 380)), 32, 58); };
   const taken = () => new Set([...items.values()].map((o) => o.slot));
   function frameAll() {
-    let a = 1e9, b = -1e9, c = 1e9, d = -1e9; items.forEach((o) => { if (o.out) return; const [u, v] = SLOT[o.slot]; const q = Math.max(o.hx, o.hz * 0.92); a = Math.min(a, u - q); b = Math.max(b, u + q); c = Math.min(c, v); d = Math.max(d, v); }); if (a > b) { a = b = c = d = 0; }
-    const u = (a + b) / 2, v = (c + d) / 2 + 1; HOME.x = u * rx[0] + v * fx[0]; HOME.z = u * rx[1] + v * fx[1]; HOME.y = 1; HOME.r = clamp(Math.max((b - a + 9) / (0.573 * clamp(w / h, 1.15, 2)), (d - c) * 1.05 + 30), 40, 130);
+    let a = 1e9, b = -1e9, c = 1e9, d = -1e9; items.forEach((o) => { if (o.out) return; const u = o.x * rx[0] + o.z * rx[1], v = o.x * fx[0] + o.z * fx[1], q = Math.max(o.hx, Math.abs(Math.sin(o.rot - AZ)) * o.hz + Math.abs(Math.cos(o.rot - AZ)) * o.hx); a = Math.min(a, u - q); b = Math.max(b, u + q); c = Math.min(c, v); d = Math.max(d, v); }); if (a > b) { a = b = c = d = 0; }
+    const u = (a + b) / 2, v = (c + d) / 2 + 1; HOME.x = u * rx[0] + v * fx[0]; HOME.z = u * rx[1] + v * fx[1]; HOME.y = 1; HOME.r = clamp(Math.max((b - a + 9) / (0.573 * clamp(w / h, 1.15, 2)), (d - c) * 1.05 + 30), 40, 190);
+    // Genau einpassen: Alle Hosts samt Namen sollen zwischen Kopfzeile, Karten und Leiste liegen.
+    const f = opt.free?.(), l = [...items.values()].filter((o) => !o.out); framed = opt.tight?.(); if (!f || !l.length || w < 50 || f.r - f.l < 80 || f.b - f.t < 80) return; const eye = new T.PerspectiveCamera(cam.fov, w / h, 0.3, 700), dx = opt.side?.() || 0, dy = opt.lift?.() || 0, p = new T.Vector3(), P = l.flatMap((o) => [...corners(o).map(([x, z]) => [x, -0.6, z]), [o.x + (o.tz || 0) * Math.sin(o.rot), o.tag + 1, o.z + (o.tz || 0) * Math.cos(o.rot)]]);
+    for (let i = 0; i < 14; i++) { eye.position.copy(camAt(HOME)); eye.lookAt(HOME.x, HOME.y, HOME.z); eye.updateMatrixWorld(); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const q of P) { p.set(...q).project(eye); const x = (p.x + 1) / 2 * w - dx, y = (1 - p.y) / 2 * h - dy; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } const k = 2 * Math.tan(cam.fov * Math.PI / 360) * eye.position.distanceTo(p.set(HOME.x, HOME.y, HOME.z)) / h, mx = ((x0 + x1) - (f.l + f.r)) / 2 * k * 0.8, my = ((y0 + y1) - (f.t + f.b)) / 2 * k / Math.sin(HOME.el) * 0.8; HOME.x += mx * rx[0] + my * fx[0]; HOME.z += mx * rx[1] + my * fx[1]; HOME.r = clamp(HOME.r * Math.max((x1 - x0) / (f.r - f.l), (y1 - y0) / (f.b - f.t)) ** 0.8, 42, 190); }
+  }
+  // Wer schon liegt, bleibt liegen. Neue Hosts und solche, die zu groß geworden sind, suchen sich freies Wasser.
+  function settle() {
+    const all = [...items.values()].filter((o) => !o.out), foot = (o) => Object.assign(footOf(o, o.h.type, o.x, o.z, o.rot), { o }), put = [], go = []; all.filter((o) => o.set).sort((a, b) => b.hx * b.hz - a.hx * a.hz).forEach((o) => { const f = foot(o); (put.every((q) => gapOf(f, q) >= 3) ? put : go).push(f); });
+    spread([...go, ...all.filter((o) => !o.set).map(foot)], put).forEach((f) => { f.o.x = f.x; f.o.z = f.z; f.o.g.position.set(f.x, f.o.y, f.z); }); all.forEach((o) => { o.set = true; });
   }
   openUp.units = (n) => items.get(n)?.h.units;
   function setHosts(hs, spawn, quiet) {
@@ -454,10 +480,11 @@ export function createScene(canvas, opt) {
     const keep = new Set(hs.map((x) => x.id)); items.forEach((o, id) => { if (!keep.has(id) && !o.out) { o.out = 0.001; if (still.matches) { toss(o.g); items.delete(id); } } });
     hs.slice(0, 20).forEach((x, i) => {
       const sig = JSON.stringify([x.type, x.kind, (x.units || []).map((u) => [u.n, u.k])]); let o = items.get(x.id); if (o && o.sig === sig && !o.out) { o.h = x; o.units.forEach((q, j) => { q.u = x.units[j]; }); return; }
-      const old = o ? o.slot : -1, had = o && !o.out && o.h.type === x.type && o.h.online !== false && o.units.length ? new Set(o.units.map((c) => c.u.n)) : null; if (o) { toss(o.g); items.delete(x.id); }
-      o = build(x); const t = taken(); o.slot = old >= 0 && !t.has(old) ? old : x.slot != null && !t.has(x.slot) ? x.slot : SLOT.findIndex((_, k) => !t.has(k)); o.h = x; o.sig = sig; const [u, v] = SLOT[o.slot]; o.x = u * rx[0] + v * fx[0]; o.z = u * rx[1] + v * fx[1]; o.rot = TURN[x.type] ?? 0; o.sp = spawn === x.id && !still.matches ? 0 : 1; o.ph = i * 1.7;
+      const old = o ? o.slot : -1, was = o && !o.out ? [o.x, o.z] : null, had = o && !o.out && o.h.type === x.type && o.h.online !== false && o.units.length ? new Set(o.units.map((c) => c.u.n)) : null; if (o) { toss(o.g); items.delete(x.id); }
+      o = build(x); const t = taken(); o.slot = old >= 0 && !t.has(old) ? old : x.slot != null && !t.has(x.slot) ? x.slot : SLOT.findIndex((_, k) => !t.has(k)); o.h = x; o.sig = sig; const [u, v] = SLOT[o.slot]; o.x = u * rx[0] + v * fx[0]; o.z = u * rx[1] + v * fx[1]; o.set = !!was; if (was) [o.x, o.z] = was; o.rot = TURN[x.type] ?? 0; o.sp = spawn === x.id && !still.matches ? 0 : 1; o.ph = i * 1.7;
       o.g.rotation.y = o.rot; o.g.position.set(o.x, o.y, o.z); o.g.visible = o.sp > 0; scene.add(o.g); items.set(x.id, o); if (!run && !net && !quiet && !trek.has(x.id)) arrivals(o, had);
     });
+    settle();
     if (!run && !net) trek.forEach((l, id) => { const o = items.get(id), from = items.get(l[0].from); if (!o || !from || from.out) return; const d = Math.hypot(o.x - from.x, o.z - from.z), dur = 6 + d * 0.17; if (expect(o, l, dur)) rides.push({ o, from, t: 0, dur }); });
     list = hs.map((x) => x.id).filter((id) => items.has(id)); frameAll(); cables(); if (!loc.h && !run && !net) go(HOME, 1.6); wake();
   }
@@ -581,8 +608,10 @@ export function createScene(canvas, opt) {
     if (run) { run.t += dt; const n = list.length || 1, per = 5.7 / n; const i = Math.floor((run.t - 0.7) / per); lead = i >= 0 && i < n ? list[i] : ''; run.per = per; opt.onProgress(clamp(run.t / 7, 0, 1), lead); if (!run.found && run.t > 6.8) { run.found = true; opt.onFound(); } if (run.t > LEN) { run = null; opt.onDone(); } }
     if (trip) voyage(dt); else if (fly) { fly.t += dt / fly.dur; const k = ease(Math.min(1, fly.t)); for (const q in view) view[q] = fly.from[q] + (goal[q] - fly.from[q]) * k; view.r += Math.sin(Math.PI * k) * fly.up; if (fly.t >= 1) fly = null; } else { const k = S ? 1 : 1 - Math.exp(-dt * 4); for (const q in view) view[q] += (goal[q] - view[q]) * k; }
     const az = view.az + (S || trip ? 0 : Math.sin(time * 0.17) * 0.02), tight = cam.aspect < 1.15 ? Math.min(2.1, 1.3 / cam.aspect) : 1, rr = view.r * tight; cam.position.set(view.x + Math.sin(az) * Math.cos(view.el) * rr, Math.max(0.2, view.y + Math.sin(view.el) * rr), view.z + Math.cos(az) * Math.cos(view.el) * rr); cam.lookAt(view.x, view.y, view.z);
+    // Kommt die Problemkarte dazu oder verschwindet sie, rückt die Flotte passend zurecht.
+    if (items.size && !loc.h && !trip && !net && !fly && opt.tight && opt.tight() !== framed) { const own = Math.abs(goal.r - HOME.r) < 0.01 && goal.x === HOME.x; frameAll(); if (own) go(HOME, 1.4); }
     const e4 = S ? 1 : 1 - Math.exp(-dt * 3.5); side += ((opt.side && !trip ? opt.side() : 0) - side) * e4; lift += ((opt.lift && !trip ? opt.lift() : 0) - lift) * e4; cam.setViewOffset(w, h, side, lift, w, h); cam.updateMatrixWorld();
-    const den = clamp(0.62 / rr, 0.006, 0.021) * air.update(dt, time, [...items.values()], h, S, level === 'minimal'); scene.fog.density = den; const su = sea.uniforms; su.t.value = time; su.uDen.value = den; su.uK.value = Math.max(0.6, view.r / 29.5); su.uC0.value.set(view.x, view.z);
+    const den = clamp(0.62 / rr, 0.0035, 0.021) * air.update(dt, time, [...items.values()], h, S, level === 'minimal'); scene.fog.density = den; const su = sea.uniforms; su.t.value = time; su.uDen.value = den; su.uK.value = Math.max(0.6, view.r / 29.5); su.uC0.value.set(view.x, view.z);
     // Die Hosts liegen vor Anker, das Wasser strömt in Fahrtrichtung der Schiffe an ihnen vorbei.
     const low = level === 'minimal' || S; off += low ? 0 : dt * 2.2; water.geometry = low ? flat : wavy; su.uAmp.value = low ? 0 : 0.75 * (1 + air.now.wind); su.uFl.value = off; su.uOff.value.set(STREAM[0] * off, STREAM[1] * off); su.uWl.value = 0.42; water.position.x = view.x; water.position.z = view.z;
     // Unterwegs bleibt die Kugel sichtbar, bis die Kamera wieder bei der Flotte ist.
