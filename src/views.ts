@@ -18,7 +18,7 @@ export const PARTS: Record<string, Pair[]> = {
   beszel: [['nums', 'Averages'], ['cpu', 'CPU'], ['ram', 'RAM'], ['disk', 'Disk'], ['temp', 'Temperature'], ['up', 'Uptime']],
   zabbix: [['nums', 'Totals'], ['list', 'Problem list']],
   homeassistant: [['weather', 'Weather'], ['sea', 'Weather over the sea'], ['climate', 'Temperature and humidity'], ['power', 'Power'], ['energy', 'Energy'], ['air', 'Air quality'], ['open', 'Doors, windows, alarms'], ['battery', 'Batteries'], ['other', 'Other sensors']],
-  nut: [['flow', 'Power flow'], ['nums', 'Readings']], jellyfin: MEDIA, plex: MEDIA, truenas: NAS, synology: NAS, traefik: PROXY, npm: PROXY, tailscale: VPN, wireguard: VPN,
+  nut: [['flow', 'Power flow'], ['nums', 'Readings']], jellyfin: MEDIA, plex: MEDIA, truenas: NAS, synology: NAS, traefik: PROXY, npm: PROXY, cloudflare: [['stats', 'Requests, cache and threats'], ['hist', 'Requests by hour'], ['routes', 'Public addresses'], ['tunnels', 'Tunnels'], ['zones', 'Domains'], ['lands', 'Countries of your visitors']], tailscale: VPN, wireguard: VPN,
   pbs: [['stores', 'Datastores'], ['tasks', 'Recent tasks'], ['groups', 'Last backup per guest']]
 };
 const HOURS: Pair[] = [['6', '6 hours'], ['24', '24 hours'], ['168', '7 days'], ['720', '30 days']];
@@ -27,7 +27,7 @@ export const RANGES: Record<string, Pair[]> = {
   kuma: [['1d', '24 hours'], ['', '30 days'], ['365d', '1 year']], netdata: [['', '1 minute'], ['600', '10 minutes'], ['3600', '1 hour'], ['21600', '6 hours']],
   host: [['', '24 hours'], ['72', '3 days'], ['168', '7 days'], ['336', '14 days']]
 };
-export const NOUN: Record<string, string> = { printbuddy: 'Printers', patchhaven: 'Hosts', kuma: 'Monitors', prtg: 'Sensor groups', unifi: 'Devices', beszel: 'Systems', homeassistant: 'Sensors', nut: 'Power supplies', pbs: 'Datastores', truenas: 'Pools', synology: 'Volumes', traefik: 'Routes', npm: 'Proxy hosts', tailscale: 'Devices', wireguard: 'Devices' };
+export const NOUN: Record<string, string> = { printbuddy: 'Printers', patchhaven: 'Hosts', kuma: 'Monitors', prtg: 'Sensor groups', unifi: 'Devices', beszel: 'Systems', homeassistant: 'Sensors', nut: 'Power supplies', pbs: 'Datastores', truenas: 'Pools', synology: 'Volumes', traefik: 'Routes', npm: 'Proxy hosts', cloudflare: 'Tunnels', tailscale: 'Devices', wireguard: 'Devices' };
 
 export function hostParts(h: Host): Pair[] {
   const chart: Pair[] = [['hist', 'History']], ups: Pair[] = h.ups != null ? [['ups', 'Pending updates']] : [];
@@ -41,7 +41,7 @@ export function prtgData(all: any[]) {
   return { n, total: all.length, lamps: all.slice(0, 600).map((s) => s.k), bad: all.filter((s) => s.k === 'down' || s.k === 'warn').slice(0, 30).map(({ k, n: name, d, m, v }) => ({ k, n: name, d, m, v })), groups: Object.entries(groups).sort((a, b) => b[1] - a[1]).slice(0, 10) };
 }
 
-const LIST: Record<string, string> = { printbuddy: 'printers', patchhaven: 'hosts', kuma: 'monitors', unifi: 'devices', beszel: 'systems', homeassistant: 'items', nut: 'upses', pbs: 'stores', truenas: 'pools', synology: 'pools', traefik: 'routes', npm: 'routes', tailscale: 'peers', wireguard: 'peers' };
+const LIST: Record<string, string> = { printbuddy: 'printers', patchhaven: 'hosts', kuma: 'monitors', unifi: 'devices', beszel: 'systems', homeassistant: 'items', nut: 'upses', pbs: 'stores', truenas: 'pools', synology: 'pools', traefik: 'routes', npm: 'routes', cloudflare: 'tunnels', tailscale: 'peers', wireguard: 'peers' };
 /** Alles, was sich bei diesem Dienst einzeln ausblenden lässt. */
 export function items(type: string, res: Result): { id: string; n: string }[] {
   const d: any = res.data; if (type === 'prtg') return [...new Set<string>((res.keep || []).map((s) => s.g))].sort((a, b) => a.localeCompare(b)).map((g) => ({ id: g, n: g }));
@@ -52,11 +52,11 @@ export function applyView(type: string, id: number, res: Result, v: View): Resul
   let r = res; const d: any = res.data; if (!d) return res;
   if (type === 'kuma' && d.monitors[0]?.ups) { const w = v.range || '30d'; r = { ...r, data: { ...d, monitors: d.monitors.map(({ ups, ...m }: any) => ({ ...m, up: ups[w] ?? null })) } }; }
   if (!v.hide.length) return r;
-  const gone = new Set(v.hide), pre = ({ printbuddy: 'pb', patchhaven: 'ph', unifi: 'uf', beszel: 'bz', homeassistant: 'ha', nut: 'ups', pbs: 'pbs', truenas: 'nas', synology: 'nas', traefik: 'px', npm: 'px', tailscale: 'vp', wireguard: 'vp' } as any)[type], keys = v.hide.flatMap((x) => (type === 'kuma' ? [`uk:${id}:${x}`, `uc:${id}:${x}`] : pre ? [`${pre}:${id}:${x}`] : []));
+  const gone = new Set(v.hide), pre = ({ printbuddy: 'pb', patchhaven: 'ph', unifi: 'uf', beszel: 'bz', homeassistant: 'ha', nut: 'ups', pbs: 'pbs', truenas: 'nas', synology: 'nas', traefik: 'px', npm: 'px', cloudflare: 'cf', tailscale: 'vp', wireguard: 'vp' } as any)[type], keys = v.hide.flatMap((x) => (type === 'kuma' ? [`uk:${id}:${x}`, `uc:${id}:${x}`] : pre ? [`${pre}:${id}:${x}`] : []));
   if (type === 'prtg') { const all = res.keep || [], out = new Set(all.filter((s) => gone.has(s.g)).map((s) => `pr:${id}:${s.id}`)); return { ...r, data: prtgData(all.filter((s) => !gone.has(s.g))), problems: res.problems?.filter((p) => !out.has(p.key)) }; }
   const k = LIST[type]; if (!k) return r; const cut = d[k].filter((x: any) => gone.has(String(x.id))), dev = new Set(cut.map((x: any) => String(x.id)));
   const ups = res.ups && type === 'patchhaven' ? Object.fromEntries(Object.entries(res.ups).filter(([, x]) => !cut.some((h: any) => res.ups![h.n] === x))) : res.ups;
-  return { ...r, ups, data: { ...r.data, [k]: (r.data as any)[k].filter((x: any) => !gone.has(String(x.id))) }, hosts: ['pbs', 'truenas', 'synology'].includes(type) ? res.hosts?.map((h) => { const units = h.units!.filter((u) => !cut.some((x: any) => x.n === u.n)); return { ...h, units, disk: units.length ? Math.max(...units.map((u) => u.fill ?? 0)) : null }; }) : res.hosts?.filter((h) => !dev.has(h.dev || '')), problems: res.problems?.filter((p) => !keys.some((q) => p.key === q || (type !== 'kuma' && p.key.startsWith(q + ':')))) };
+  return { ...r, ups, data: { ...r.data, [k]: (r.data as any)[k].filter((x: any) => !gone.has(String(x.id))), ...(type === 'cloudflare' ? { routes: d.routes.filter((x: any) => !gone.has(x.t)) } : {}) }, hosts: ['pbs', 'truenas', 'synology'].includes(type) ? res.hosts?.map((h) => { const units = h.units!.filter((u) => !cut.some((x: any) => x.n === u.n)); return { ...h, units, disk: units.length ? Math.max(...units.map((u) => u.fill ?? 0)) : null }; }) : res.hosts?.filter((h) => !dev.has(h.dev || '')), problems: res.problems?.filter((p) => !keys.some((q) => p.key === q || (type !== 'kuma' && p.key.startsWith(q + ':')))) };
 }
 /** Blendet Container, VMs oder Platten eines Hosts aus. */
 export function hideUnits(h: Host, problems: Problem[], v: View) {

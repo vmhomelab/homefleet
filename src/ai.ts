@@ -22,6 +22,7 @@ export function brief(e: Engine, events: any[]): string {
     if (v.type === 'pbs') Object.assign(b, { datastores: (d.stores || []).map((x: any) => `${x.n}: ${r(x.used)}%`), oldestBackups: (d.groups || []).slice(0, 10).map((g: any) => `${g.n}: ${when(g.at)}`) });
     if (v.type === 'truenas' || v.type === 'synology') b.pools = (d.pools || []).map((x: any) => `${x.n}: ${r(x.used)}% full, ${x.st}`);
     if (v.type === 'traefik' || v.type === 'npm') Object.assign(b, { routes: (d.routes || []).length, broken: (d.routes || []).filter((x: any) => x.bad).map((x: any) => `${x.n} ${x.bad}`), certificates: (d.certs || []).slice(0, 5).map((x: any) => `${x.n}: ${x.days} days left`) });
+    if (v.type === 'cloudflare') Object.assign(b, { last24hours: d.total, tunnels: (d.tunnels || []).map((x: any) => `${x.n}: ${x.st}`), addresses: (d.routes || []).slice(0, 40).map((x: any) => x.n), topCountries: (d.countries || []).slice(0, 8).map((x: any) => `${x.name}: ${x.req}`) });
     if (v.type === 'tailscale' || v.type === 'wireguard') b.connected = (d.peers || []).filter((x: any) => x.on).map((x: any) => x.n).slice(0, 40);
     if (v.type === 'jellyfin' || v.type === 'plex') b.playing = (d.playing || []).map((x: any) => `${x.n} on ${x.on}`);
     return b;

@@ -8,7 +8,7 @@ const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => o
 const KEEP: Record<string, Record<string, string[] | true>> = {
   patchhaven: { hosts: ['n', 'ups', 'sec'] }, prtg: { n: true }, kuma: { monitors: ['n', 'st'] }, zabbix: { list: ['ack'] }, beszel: { systems: ['n', 'st'] }, adguard: { total: true, blocked: true, on: true }, pihole: { total: true, blocked: true, on: true },
   homeassistant: { weather: true, sun: true, items: ['g'] }, nut: { upses: true }, jellyfin: { playing: ['n'] }, plex: { playing: ['n'] }, truenas: { pools: ['n', 'used', 'bad'] }, synology: { pools: ['n', 'used', 'bad'] },
-  pbs: { tasks: ['ok'], groups: ['at'] }, traefik: { routes: ['bad'] }, npm: { routes: ['bad'] }, tailscale: { peers: ['on'] }, wireguard: { peers: ['on'] }, unifi: { clients: true, devices: ['n', 'on'] }, proxmox: { storage: ['used', 'total'] },
+  pbs: { tasks: ['ok'], groups: ['at'] }, traefik: { routes: ['bad'] }, npm: { routes: ['bad'] }, cloudflare: { tunnels: ['st'], total: true }, tailscale: { peers: ['on'] }, wireguard: { peers: ['on'] }, unifi: { clients: true, devices: ['n', 'on'] }, proxmox: { storage: ['used', 'total'] },
   printbuddy: { printers: ['id', 'n', 'on', 'state', 'job', 'pct', 'left', 'layer', 'layers', 'nozzle', 'bed'] }, netdata: { now: true }
 };
 /** Verkleinert ein Gesamtbild für das Archiv. */
@@ -29,7 +29,7 @@ export function forReader(s: any) {
   return {
     ...s, hosts: s.hosts.map((h: any) => ({ ...h, can: undefined, wake: undefined })),
     problems: s.problems.map((p: any) => ({ ...p, text: p.key.startsWith('conn:') ? 'No connection to ' + (s.svc.find((v: any) => 'conn:' + v.id === p.key)?.name || p.src) : scrub(p.text) })),
-    svc: s.svc.map((v: any) => { const d = v.data && { ...v.data }; if (d && (v.type === 'adguard' || v.type === 'pihole')) for (const k of ['log', 'topClients', 'topBlocked']) if (d[k]) d[k] = []; if (d && Array.isArray(d.peers)) d.peers = d.peers.map(({ ip: _i, ...p }: any) => p); if (d && v.type === 'unifi') d.devices = d.devices.map(({ ip: _i, ...x }: any) => x); if (d && (v.type === 'traefik' || v.type === 'npm')) d.routes = d.routes?.map((r: any) => ({ ...r, to: '' }));
+    svc: s.svc.map((v: any) => { const d = v.data && { ...v.data }; if (d && (v.type === 'adguard' || v.type === 'pihole')) for (const k of ['log', 'topClients', 'topBlocked']) if (d[k]) d[k] = []; if (d && Array.isArray(d.peers)) d.peers = d.peers.map(({ ip: _i, ...p }: any) => p); if (d && v.type === 'unifi') d.devices = d.devices.map(({ ip: _i, ...x }: any) => x); if (d && (v.type === 'traefik' || v.type === 'npm' || v.type === 'cloudflare')) d.routes = d.routes?.map((r: any) => ({ ...r, to: '' }));
       return { ...v, url: '', can: false, error: v.error ? 'No connection' : '', data: d }; })
   };
 }

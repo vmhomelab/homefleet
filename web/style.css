@@ -293,3 +293,13 @@ body.energy #gl{visibility:hidden}
 @media(min-width:1000px) and (max-width:1399px){nav a{padding:0 10px}}
 @media(max-width:999px){body.energy #panel{margin-top:330px}.en{gap:12px}#en-l{display:contents}#en-l h1{order:-2;margin:0}#en-d{order:-1}#en-tags button{font-size:12px;padding:2px 6px}#en-tags b{font-size:13px}}
 @media(max-width:560px){#en-f .srcs>div{display:block}#en-f .srcs select{width:100%;margin-top:6px}}
+
+/* Ausgeblendete Kopfleiste: Der Platz geht an den Inhalt, ein Griff in der Mitte holt sie zurück */
+#bar{position:fixed;z-index:6;top:0;left:50%;width:72px;height:32px;margin-left:-36px;display:none;place-items:center;border-radius:0 0 12px 12px;background:rgba(52,84,94,.7);color:#d5e0e2;border:1px solid var(--bd);border-top:0;transition:background .2s}#bar:hover{background:rgba(104,136,146,.85)}#bar svg{width:20px;height:20px}
+#bar::after{content:"";position:absolute;inset:0 -8px -12px}
+body.bare #bar{display:grid}body.bare header{transform:translateY(-100px);opacity:0;visibility:hidden;transition:opacity .4s,transform .5s cubic-bezier(.2,.8,.2,1),visibility 0s .5s}body.gate #bar,body.fly #bar,body.intro #bar{display:none}
+#hud>#head,#hud>#alarm,#hud>.zoom,#hud>#path,#panel,#drawer{transition:top .5s cubic-bezier(.2,.8,.2,1),opacity .9s,transform 1.1s cubic-bezier(.2,.8,.2,1)}
+@media(min-width:1000px){body.bare #head{top:30px}body.bare:not([data-level="0"])[data-level] #head{top:60px}body.bare #path{top:20px}body.bare #alarm{top:40px}body.bare .zoom{top:40px}body.bare #drawer{top:40px;max-height:calc(100% - 338px)}body.bare.station #drawer{max-height:none}body.bare #panel,body.bare.globe #panel,body.bare.energy #panel{top:44px}}
+@media(max-width:999px){body.bare header{display:none}body.bare{padding-top:44px}body.bare #stage{top:0}}
+.nw .tabs{margin:0 0 14px}.nw h1:has(+.tabs){margin-bottom:12px}.nw .hero{margin:4px 0 12px}.nw .s-bar{margin-bottom:8px}
+#drawer .btn+.hero{margin-top:12px}

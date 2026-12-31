@@ -58,7 +58,9 @@ Click your way in: from the fleet to a ship, and from there into a single contai
 - **Wake-on-LAN:** wake a sleeping host from its panel.
 - **Weekly report:** outages, availability, storage, backups and power in one message.
 - **Looks ahead:** warns before a disk is full, with limits you set for each host.
-- **Network globe:** fly from your fleet to a globe that shows throughput, clients and DNS filters of UniFi, AdGuard and Pi-hole, and the countries your VPN devices and remote streams connect from.
+- **Network globe:** fly from your fleet to a globe that shows throughput, clients and DNS filters of UniFi, AdGuard and Pi-hole, and the countries your VPN devices and remote streams connect from. Requests sail through Traefik or Nginx Proxy Manager to their services, broken routes stand out.
+- **Cloudflare:** a second tab on the network page shows requests, cache share, blocked threats, your tunnels with their public addresses, and the countries your visitors come from.
+- **Room for the fleet:** hide the top bar with one click, a small handle brings it back.
 - **Time travel:** move a slider to see how the fleet looked at any time in the last 14 days.
 - **Start page:** links to all your services in one place, with search.
 - **Several users:** give family members an account that can only look.
@@ -184,6 +186,7 @@ Everything happens under **Admin → New connection**. **Test connection** check
 | Proxmox Backup Server | `https://192.168.1.15:8007` | API token with the Audit role on `/`, for user and token |
 | Traefik | `http://192.168.1.10:8080` | API turned on, user name and password if protected |
 | Nginx Proxy Manager | `http://192.168.1.10:81` | separate user who may view proxy hosts and certificates |
+| Cloudflare | `https://api.cloudflare.com` | custom API token with Zone: Read, Analytics: Read and Cloudflare Tunnel: Read |
 | Tailscale | `https://api.tailscale.com` | OAuth client with `devices:core:read`, or an access token |
 | WireGuard through wg-easy 15 or later | `http://192.168.1.10:51821` | user name and password |
 | Jellyfin | `http://192.168.1.10:8096` | API key |

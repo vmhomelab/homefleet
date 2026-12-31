@@ -33,9 +33,11 @@
     <button id="b-tour" title="Fly around" aria-label="Fly around" aria-expanded="false" aria-controls="tour"><svg viewBox="0 0 20 20"><path d="M3 6h9v8H3zM12 9l5-3v8l-5-3"/></svg></button>
     <button id="b-past" title="Time travel" aria-label="Time travel" aria-pressed="false"><svg viewBox="0 0 20 20"><path d="M10 5.500V10l3 2M3 4v4h4M3.400 8A7 7 0 1 1 3 11"/></svg></button>
     <button id="b-home" title="Reset view" aria-label="Reset view"><svg viewBox="0 0 20 20"><path d="M4 4v5h5M4.500 9a6.300 6.300 0 1 1 .6 5"/></svg></button>
+    <button id="b-bar" title="Hide top bar" aria-label="Hide top bar"><svg viewBox="0 0 20 20"><path d="M3 4h14M5.500 14L10 9.500l4.500 4.500"/></svg></button>
     <button id="b-out" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 20 20"><path d="M8 3H4v14h4M9 10h8M14 7l3 3-3 3"/></svg></button>
   </div>
 </header>
+<button id="bar" title="Show top bar" aria-label="Show top bar" aria-expanded="true"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7l5 5 5-5"/></svg></button>
 
 <section id="tour" hidden aria-label="Fly around"><h2>Fly around the fleet</h2><p>The camera passes your hosts. A recording is saved as a video on this device.</p><label class="chk"><input type="checkbox" id="tour-loop"><span>Repeat until I stop it<small>A video always shows one round.</small></span></label><button class="btn p" id="tour-go">Start flight</button><button class="btn" id="tour-rec">Record video</button></section>
 <div id="fly" hidden><b id="fly-t"></b><i><u id="fly-u"></u></i><button class="btn" id="fly-x">Stop</button></div>
