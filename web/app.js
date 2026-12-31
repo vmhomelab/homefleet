@@ -15,7 +15,7 @@ async function api(path, body) {
 }
 
 // ---------- Zustand
-let ME = { role: 'admin' }, PAST = null, GEO = null, LOOK = { time: true, storm: true, boats: true, life: true, yard: true, season: true }; const ro = () => !!PAST || ME.role !== 'admin';
+let ME = { role: 'admin' }, PAST = null, GEO = null, LOOK = { time: true, storm: true, boats: false, life: true, yard: true, season: true }; const ro = () => !!PAST || ME.role !== 'admin';
 let HOSTS = [], SVC = [], PROB = [], ADM = null, EV = [], ready = false;
 const S = { found: false, sel: '', svc: 0, hold: 0, checked: 0 }, LIVE = { cpu: Array(60).fill(0) };
 const TYPE = {

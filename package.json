@@ -1,6 +1,6 @@
 {
   "name": "homefleet",
-  "version": "1.9.1",
+  "version": "1.9.2",
   "private": true,
   "description": "Homefleet: Dienste, Hosts und Container als 3D-Flotte",
   "type": "module",

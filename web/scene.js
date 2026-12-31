@@ -434,7 +434,7 @@ export function createScene(canvas, opt) {
   const key = new T.DirectionalLight('#cfe6ec', 2.6); key.position.set(-9, 12, -4); scene.add(key); const fill = new T.DirectionalLight('#6fb0bd', 1.3); fill.position.set(10, 6, 12); scene.add(fill);
   const glow = new T.PointLight('#ff7a2a', 0, 16, 1.5), inside = new T.PointLight('#9feef6', 0, 5, 1.6); scene.add(glow, inside);
   const uS = Array.from({ length: MAX }, () => new T.Vector4()), uD = Array.from({ length: MAX }, () => new T.Vector4()), sea = makeSea(uS, uD, fogC), STREAM = [Math.sin(TURN.docker), Math.cos(TURN.docker)];
-  const air = atmosphere(scene, sea, fogC, [hemi, key, fill]), water = seaMesh(sea, 450), flat = new T.PlaneGeometry(900, 900), wavy = water.geometry; scene.add(water); let off = 0, sail = 0, boatsOn = true, routes = []; const boats = createBoats(scene);
+  const air = atmosphere(scene, sea, fogC, [hemi, key, fill]), water = seaMesh(sea, 450), flat = new T.PlaneGeometry(900, 900), wavy = water.geometry; scene.add(water); let off = 0, sail = 0, boatsOn = false, routes = []; const boats = createBoats(scene);
 
   const world = createWorld(scene, sea), moved = createTracker(), ferries = [], rides = []; let mood = {}, trip = null;
   const items = new Map(); let lines = [], list = [];

@@ -157,7 +157,8 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
   const timers = [setInterval(() => probes().then(track), 30_000), setInterval(track, 15_000), setInterval(sampleAll, 60_000), setInterval(() => store.tidy(), 6 * 36e5)]; timers.forEach((t) => t.unref()); probes(); sync();
 
   const pub = (c: Conn) => { const l = live.get(c.id); return { id: c.id, type: c.type, name: c.name, ok: l ? l.ok : null, error: l?.error || '', at: l?.at || 0, ms: l?.ms || 0, can: c.actions && !!PLUGINS[c.type].acts, enabled: c.enabled, url: c.url.startsWith('unix:') ? '' : c.url }; };
-  const look = () => ({ time: true, storm: true, boats: true, life: true, yard: true, season: true, sound: false, ...JSON.parse(store.get('look') || '{}') }) as { time: boolean; storm: boolean; boats: boolean; life: boolean; yard: boolean; season: boolean; sound: boolean };
+  // Bis 1.9.1 waren die Boote von Anfang an eingeschaltet und wurden bei jeder Änderung mitgespeichert. Ein solcher Eintrag ohne v zählt deshalb nicht als Entscheidung.
+  const look = () => { const { v, ...s } = JSON.parse(store.get('look') || '{}'); if (!v) delete s.boats; return { time: true, storm: true, boats: false, life: true, yard: true, season: true, sound: false, ...s }; }, setLook = (n: object) => store.set('look', JSON.stringify({ ...n, v: 2 }));
   // Orte auf der Weltkugel: nur Länder, keine Adressen
   function places(conns: Conn[]) {
     if (!fleet.geo.on) return null; const by = new Map<string, { cc: string; name: string; lat: number; lon: number; l: { n: string; k: string; on: boolean }[] }>(); let auto = '';
@@ -181,7 +182,7 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
       const k = c ? 'c:' + c.id : low(h!.id), n = c ? c.name : h!.id; names.set(k, n); if (hours < 0) { if (maint.has(k)) endMaint(k, 'Maintenance ended: '); } else { maint.set(k, hours ? Date.now() + hours * 36e5 : 0); saveMaint(); store.event(0, 'Maintenance started: ' + n); } track();
     },
     /** Aussehen des Meeres, gilt für Übersicht und Wandbildschirm */
-    setLook(b: any) { const v = look(); for (const k of ['time', 'storm', 'boats', 'life', 'yard', 'season', 'sound'] as const) if (typeof b[k] === 'boolean') v[k] = b[k]; store.set('look', JSON.stringify(v)); },
+    setLook(b: any) { const v = look() as Record<string, boolean>; for (const k of ['time', 'storm', 'boats', 'life', 'yard', 'season', 'sound'] as const) if (typeof b[k] === 'boolean') v[k] = b[k]; setLook(v); },
     foresee, sample: sampleAll, week,
     /** Einstellungen der Flotte und woraus sich dabei wählen lässt */
     fleet() {

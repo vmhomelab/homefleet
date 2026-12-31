@@ -27,7 +27,7 @@ All values come live from your services.
 | NAS | Tank island, one tank per disk |
 | Outage | Highlighted in orange, with message and source, and a storm builds up |
 | Maintenance | Yellow and black barrier tape and a yellow warning light |
-| Network traffic | Boats: the more data, the more of them |
+| Network traffic | Boats: the more data, the more of them (off by default) |
 | Current backups | Lifeboat on the ship or rig; without one it flies a yellow and black warning flag |
 | Running backup | A freighter sails from the host to its storage |
 | New container | A crane lifts it on board |
@@ -345,7 +345,7 @@ The sea shows how your homelab is doing:
 | Sharks bouncing off a net | Blocked DNS queries. The net belongs to the Pi-hole or AdGuard host |
 | Snow, ice floes, string lights, fireworks | Winter, December and New Year's Eve. South of the equator, winter is from June to August |
 
-Under **Admin → Display** you turn the time of day, the storm during outages, the boats, the animals, the shipyard and the seasons on or off. Homefleet recognizes an update in progress by the falling number of pending updates. Without Home Assistant, the position of the sun is estimated from the time zone of the browser. Boats need traffic values, which come from Docker, Proxmox, Beszel and UniFi.
+Under **Admin → Display** you turn the time of day, the storm during outages, the boats, the animals, the shipyard and the seasons on or off. The boats that show network traffic are off by default. Homefleet recognizes an update in progress by the falling number of pending updates. Without Home Assistant, the position of the sun is estimated from the time zone of the browser. Boats need traffic values, which come from Docker, Proxmox, Beszel and UniFi.
 
 ### Fly around the fleet
 
