@@ -693,7 +693,7 @@ export function createScene(canvas, opt) {
 
   ['pointermove', 'pointerdown', 'wheel'].forEach((e) => canvas.addEventListener(e, () => { busy = performance.now() + 700; }, { passive: true }));
   setQuality(opt.quality);
-  return { setQuality, info: () => ({ gpu, soft, level, auto, load: slow, size: [Math.round(w * dpr), Math.round(h * dpr)] }), refresh, setHosts, setPort, get port() { return { on: port.on, dock, boats: port.boats, at: port.at }; }, scan, visit, network, project, wake, zoom, tour, get touring() { return !!trip; }, setSky(st, power, more) { air.set(st, power, more); mood = more?.mood || {}; boatsOn = more?.boats !== false; wake(); }, get boats() { return boats.count; }, setXray(b) { xray = b; wake(); }, isScanning: () => !!run, get count() { return R.info.render.calls; } };
+  return { setQuality, info: () => ({ gpu, soft, level, auto, load: slow, size: [Math.round(w * dpr), Math.round(h * dpr)] }), refresh, setHosts, setPort, markPort: (id) => { port.mark(id); wake(); }, get port() { return { on: port.on, dock, boats: port.boats, at: port.at }; }, scan, visit, network, project, wake, zoom, tour, get touring() { return !!trip; }, setSky(st, power, more) { air.set(st, power, more); mood = more?.mood || {}; boatsOn = more?.boats !== false; wake(); }, get boats() { return boats.count; }, setXray(b) { xray = b; wake(); }, isScanning: () => !!run, get count() { return R.info.render.calls; } };
 }
 
 // Kleine Einzelansicht in der Gerätekarte

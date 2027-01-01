@@ -427,7 +427,7 @@ By default, Homefleet only reads. Allow actions for each connection with **Allow
 - **Home Assistant:** reactions can then run your scripts, scenes and buttons. Nothing else is switched.
 - **Printbuddy:** if sign-in is turned on there, the API key also needs permission to control printers. This also covers smart plugs that are assigned to a printer there. Turning off a plug during a print, stopping a print and heating an idle printer ask for confirmation.
 
-Homefleet only shows updates. You install them in Patchhaven. Click the harbour to see every stack up close, and a stack to see its packages.
+Homefleet only shows updates. You install them in Patchhaven. Click the harbour to see every stack up close, and a stack to see its packages. The selected stack stands in a column of light, and the others are dimmed.
 
 ## Assistant
 
