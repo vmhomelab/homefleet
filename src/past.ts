@@ -6,7 +6,7 @@ const pick = (o: any, keys: string[]) => Object.fromEntries(keys.filter((k) => o
 
 // Was von den Daten eines Dienstes ins Archiv kommt: nur, was Kacheln und Meer davon zeigen. DNS-Protokolle, Adressen und Paketlisten bleiben draußen.
 const KEEP: Record<string, Record<string, string[] | true>> = {
-  patchhaven: { hosts: ['n', 'ups', 'sec'] }, prtg: { n: true }, kuma: { monitors: ['n', 'st'] }, zabbix: { list: ['ack'] }, beszel: { systems: ['n', 'st'] }, adguard: { total: true, blocked: true, on: true }, pihole: { total: true, blocked: true, on: true },
+  patchhaven: { hosts: ['id', 'n', 'os', 'ups', 'sec', 'reboot', 'fixing'] }, prtg: { n: true }, kuma: { monitors: ['n', 'st'] }, zabbix: { list: ['ack'] }, beszel: { systems: ['n', 'st'] }, adguard: { total: true, blocked: true, on: true }, pihole: { total: true, blocked: true, on: true },
   homeassistant: { weather: true, sun: true, items: ['g'] }, nut: { upses: true }, jellyfin: { playing: ['n'] }, plex: { playing: ['n'] }, truenas: { pools: ['n', 'used', 'bad'] }, synology: { pools: ['n', 'used', 'bad'] },
   pbs: { tasks: ['ok'], groups: ['at'] }, traefik: { routes: ['bad'] }, npm: { routes: ['bad'] }, cloudflare: { tunnels: ['st'], total: true }, tailscale: { peers: ['on'] }, wireguard: { peers: ['on'] }, unifi: { clients: true, devices: ['n', 'on'] }, proxmox: { storage: ['used', 'total'] },
   printbuddy: { printers: ['id', 'n', 'on', 'state', 'job', 'pct', 'left', 'layer', 'layers', 'nozzle', 'bed'] }, netdata: { now: true }

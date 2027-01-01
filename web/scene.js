@@ -3,6 +3,7 @@
 import * as T from './three.js';
 import { furnish, themeOf } from './interior.js';
 import { createGlobe } from './globe.js';
+import { PORT, createHarbour, restartFlag } from './harbour.js';
 import { createFerry, createTracker, createWorld, expect, finalPass, hostFx } from './effects.js';
 
 const W = 2.15, D = 2.6;
@@ -331,7 +332,7 @@ export const makeSea = (uS, uD, fogC) => shader({
         float f=1.0-exp(-pow(D*uDen,2.0)); gl_FragColor=vec4(mix(col*uDim,fog*(1.0+left*1.6*(1.0-smoothstep(1.0,2.6,D*uDen))),f),1.0); }`
   });
 
-export { bake, box, build, cyl, hullGeo, pack, shader, strut, toss };
+export { bake, box, build, cyl, hullGeo, pack, paint, shader, strut, toss };
 
 // ---------- Wetter und Notlicht. Das Wetter kommt aus Home Assistant, das Notlicht geht an, wenn eine USV auf Akku läuft.
 const SKY = { rainy: { rain: 0.55, haze: 0.35, dim: 0.2 }, pouring: { rain: 1, haze: 0.55, dim: 0.35, wind: 0.3 }, 'lightning-rainy': { rain: 0.9, haze: 0.5, dim: 0.4, wind: 0.4, bolt: 1 }, lightning: { haze: 0.3, dim: 0.35, wind: 0.3, bolt: 1 }, hail: { rain: 0.8, haze: 0.4, dim: 0.25 }, flurry: { snow: 0.28 }, snowy: { snow: 0.9, haze: 0.45, dim: 0.05 }, 'snowy-rainy': { snow: 0.45, rain: 0.35, haze: 0.45, dim: 0.15 }, fog: { haze: 1.2 }, cloudy: { haze: 0.12, dim: 0.12 }, windy: { wind: 0.45 }, 'windy-variant': { wind: 0.45, haze: 0.12, dim: 0.1 } }, KEYS = ['rain', 'snow', 'haze', 'dim', 'wind', 'dark'];
@@ -454,7 +455,7 @@ export function createScene(canvas, opt) {
   const uS = Array.from({ length: MAX }, () => new T.Vector4()), uD = Array.from({ length: MAX }, () => new T.Vector4()), sea = makeSea(uS, uD, fogC), STREAM = [Math.sin(TURN.docker), Math.cos(TURN.docker)];
   const air = atmosphere(scene, sea, fogC, [hemi, key, fill]), water = seaMesh(sea, 450), flat = new T.PlaneGeometry(900, 900), wavy = water.geometry; scene.add(water); let off = 0, sail = 0, boatsOn = false, routes = []; const boats = createBoats(scene);
 
-  const world = createWorld(scene, sea), moved = createTracker(), ferries = [], rides = []; let mood = {}, trip = null;
+  const world = createWorld(scene, sea), moved = createTracker(), ferries = [], rides = []; let mood = {}, trip = null; const port = createHarbour(scene, AZ); let dock = null;
   const items = new Map(); let lines = [], list = [];
   const HOME = { az: AZ, el: 0.52, r: 60, x: 0, y: 0, z: 0 }, view = { ...HOME }, goal = { ...HOME }; let framed, fly = null, loc = { h: '', u: '' }, w = 2, h = 2, narrow = false;
   // Die Weltkugel steht weit hinter der Flotte über dem Wasser. Sie entsteht erst beim ersten Besuch.
@@ -466,7 +467,7 @@ export function createScene(canvas, opt) {
     let a = 1e9, b = -1e9, c = 1e9, d = -1e9; items.forEach((o) => { if (o.out) return; const u = o.x * rx[0] + o.z * rx[1], v = o.x * fx[0] + o.z * fx[1], q = Math.max(o.hx, Math.abs(Math.sin(o.rot - AZ)) * o.hz + Math.abs(Math.cos(o.rot - AZ)) * o.hx); a = Math.min(a, u - q); b = Math.max(b, u + q); c = Math.min(c, v); d = Math.max(d, v); }); if (a > b) { a = b = c = d = 0; }
     const u = (a + b) / 2, v = (c + d) / 2 + 1; HOME.x = u * rx[0] + v * fx[0]; HOME.z = u * rx[1] + v * fx[1]; HOME.y = 1; HOME.r = clamp(Math.max((b - a + 9) / (0.573 * clamp(w / h, 1.15, 2)), (d - c) * 1.05 + 30), 40, 190);
     // Genau einpassen: Alle Hosts samt Namen sollen zwischen Kopfzeile, Karten und Leiste liegen.
-    const f = opt.free?.(), l = [...items.values()].filter((o) => !o.out); framed = opt.tight?.(); if (!f || !l.length || w < 50 || f.r - f.l < 80 || f.b - f.t < 80) return; const eye = new T.PerspectiveCamera(cam.fov, w / h, 0.3, 700), dx = opt.side?.() || 0, dy = opt.lift?.() || 0, p = new T.Vector3(), P = l.flatMap((o) => [...corners(o).map(([x, z]) => [x, -0.6, z]), [o.x + (o.tz || 0) * Math.sin(o.rot), o.tag + 1, o.z + (o.tz || 0) * Math.cos(o.rot)]]);
+    const f = opt.free?.(), l = [...items.values()].filter((o) => !o.out); framed = opt.tight?.(); if (!f || !l.length || w < 50 || f.r - f.l < 80 || f.b - f.t < 80) return; const eye = new T.PerspectiveCamera(cam.fov, w / h, 0.3, 700), dx = opt.side?.() || 0, dy = opt.lift?.() || 0, p = new T.Vector3(), P = l.flatMap((o) => [...corners(o).map(([x, z]) => [x, -0.6, z]), [o.x + (o.tz || 0) * Math.sin(o.rot), o.tag + 1, o.z + (o.tz || 0) * Math.cos(o.rot)]]).concat(port.frame());
     for (let i = 0; i < 14; i++) { eye.position.copy(camAt(HOME)); eye.lookAt(HOME.x, HOME.y, HOME.z); eye.updateMatrixWorld(); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const q of P) { p.set(...q).project(eye); const x = (p.x + 1) / 2 * w - dx, y = (1 - p.y) / 2 * h - dy; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } const k = 2 * Math.tan(cam.fov * Math.PI / 360) * eye.position.distanceTo(p.set(HOME.x, HOME.y, HOME.z)) / h, mx = ((x0 + x1) - (f.l + f.r)) / 2 * k * 0.8, my = ((y0 + y1) - (f.t + f.b)) / 2 * k / Math.sin(HOME.el) * 0.8; HOME.x += mx * rx[0] + my * fx[0]; HOME.z += mx * rx[1] + my * fx[1]; HOME.r = clamp(HOME.r * Math.max((x1 - x0) / (f.r - f.l), (y1 - y0) / (f.b - f.t)) ** 0.8, 42, 190); }
   }
   // Wer schon liegt, bleibt liegen. Neue Hosts und solche, die zu groß geworden sind, suchen sich freies Wasser.
@@ -474,6 +475,13 @@ export function createScene(canvas, opt) {
     const all = [...items.values()].filter((o) => !o.out), foot = (o) => Object.assign(footOf(o, o.h.type, o.x, o.z, o.rot), { o }), put = [], go = []; all.filter((o) => o.set).sort((a, b) => b.hx * b.hz - a.hx * a.hz).forEach((o) => { const f = foot(o); (put.every((q) => gapOf(f, q) >= 3) ? put : go).push(f); });
     spread([...go, ...all.filter((o) => !o.set).map(foot)], put).forEach((f) => { f.o.x = f.x; f.o.z = f.z; f.o.g.position.set(f.x, f.o.y, f.z); }); all.forEach((o) => { o.set = true; });
   }
+  // Der Hafen liegt hinter der Flotte: so nah, wie die Hosts davor es zulassen, und mittig zu ihr.
+  function berth() {
+    if (!port.on) return; const l = [...items.values()].filter((o) => !o.out), uv = (x, z) => [x * rx[0] + z * rx[1], x * fx[0] + z * fx[1]], P = l.flatMap((o) => corners(footOf(o, o.h.type, o.x, o.z, o.rot)).map(([x, z]) => uv(x, z))); const us = P.map((p) => p[0]), u = P.length ? (Math.min(...us) + Math.max(...us)) / 2 : 0, v = Math.min(8, ...P.filter((p) => Math.abs(p[0] - u) < port.wide + 3).map((p) => p[1])) - 14;
+    port.place(u * rx[0] + v * fx[0], u * rx[1] + v * fx[1]);
+  }
+  /** Stand von Patchhaven, null ohne Hafen */
+  function setPort(d) { const moved = port.set(d); items.forEach((o) => { o.quay = d ? d.at.get(o.h.id) || {} : null; }); if (!d && dock !== null) { dock = null; go(HOME, 1.4); } if (moved) { berth(); frameAll(); if (dock === null && !loc.h && !trip && !run && !net) go(HOME, 1.6); } wake(); }
   openUp.units = (n) => items.get(n)?.h.units;
   function setHosts(hs, spawn, quiet) {
     const trek = moved(hs, quiet || still.matches);
@@ -484,9 +492,9 @@ export function createScene(canvas, opt) {
       o = build(x); const t = taken(); o.slot = old >= 0 && !t.has(old) ? old : x.slot != null && !t.has(x.slot) ? x.slot : SLOT.findIndex((_, k) => !t.has(k)); o.h = x; o.sig = sig; const [u, v] = SLOT[o.slot]; o.x = u * rx[0] + v * fx[0]; o.z = u * rx[1] + v * fx[1]; o.set = !!was; if (was) [o.x, o.z] = was; o.rot = TURN[x.type] ?? 0; o.sp = spawn === x.id && !still.matches ? 0 : 1; o.ph = i * 1.7;
       o.g.rotation.y = o.rot; o.g.position.set(o.x, o.y, o.z); o.g.visible = o.sp > 0; scene.add(o.g); items.set(x.id, o); if (!run && !net && !quiet && !trek.has(x.id)) arrivals(o, had);
     });
-    settle();
+    settle(); berth(); if (port.on) items.forEach((o) => { o.quay = port.data.at.get(o.h.id) || {}; });
     if (!run && !net) trek.forEach((l, id) => { const o = items.get(id), from = items.get(l[0].from); if (!o || !from || from.out) return; const d = Math.hypot(o.x - from.x, o.z - from.z), dur = 6 + d * 0.17; if (expect(o, l, dur)) rides.push({ o, from, t: 0, dur }); });
-    list = hs.map((x) => x.id).filter((id) => items.has(id)); frameAll(); cables(); if (trip) trip.old = true; else if (!loc.h && !run && !net) go(HOME, 1.6); wake();
+    list = hs.map((x) => x.id).filter((id) => items.has(id)); frameAll(); cables(); if (trip) trip.old = true; else if (!loc.h && dock === null && !run && !net) go(HOME, 1.6); wake();
   }
   // Neue Messwerte übernehmen, ohne die Kamera zu bewegen
   function refresh(hs) { hs.forEach((x) => { const o = items.get(x.id); if (o && !o.out) { o.h = x; o.units.forEach((q) => { q.u = (x.units || []).find((u) => u.n === q.u.n) || q.u; }); } }); if (needSig(hs) !== needK) cables(); wake(); }
@@ -560,7 +568,7 @@ export function createScene(canvas, opt) {
 
   const v = new T.Vector3();
   function project(id, un) {
-    const o = items.get(id); if (!o) return { x: -999, y: -999 }; if (un) { const c = o.units.find((q) => q.u.n === un); if (!c) return { x: -999, y: -999 }; v.set(0, c.h + 0.12, 0).applyMatrix4(c.g.matrixWorld); } else v.set(o.tx || 0, o.tag, o.tz).applyMatrix4(o.g.matrixWorld);
+    const o = items.get(id); if (id === PORT && port.on) v.set(...port.label(un)); else if (!o) return { x: -999, y: -999 }; else if (un) { const c = o.units.find((q) => q.u.n === un); if (!c) return { x: -999, y: -999 }; v.set(0, c.h + 0.12, 0).applyMatrix4(c.g.matrixWorld); } else v.set(o.tx || 0, o.tag, o.tz).applyMatrix4(o.g.matrixWorld);
     v.project(cam); return v.z < 1 ? { x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h } : { x: -999, y: -999 };
   }
   // Kamerafahrt mit weichem Anfang und Ende
@@ -570,7 +578,7 @@ export function createScene(canvas, opt) {
   const camAt = (g) => { const tight = cam.aspect < 1.15 ? Math.min(2.1, 1.3 / cam.aspect) : 1, r = g.r * tight; return new T.Vector3(g.x + Math.sin(g.az) * Math.cos(g.el) * r, g.y + Math.sin(g.el) * r, g.z + Math.cos(g.az) * Math.cos(g.el) * r); };
   // Mit loop ist der Weg ein geschlossener Ring: Die Runde geht ohne Ruck in die nächste über, bis jemand stoppt.
   function tour(on, loop = false) {
-    if (!on) { if (trip) { trip = null; opt.onTour?.(1); go(HOME, 1.6); } return; } if (run || net || still.matches || !items.size) return false; loc = { h: '', u: '' }; hov = { h: '', u: '' }; fly = null;
+    if (!on) { if (trip) { trip = null; opt.onTour?.(1); go(HOME, 1.6); } return; } if (run || net || still.matches || !items.size) return false; dock = null; loc = { h: '', u: '' }; hov = { h: '', u: '' }; fly = null;
     const rank = { docker: 0, proxmox: 1, storage: 2 }, l = [...items.values()].filter((o) => !o.out).sort((a, b) => (rank[a.h.type] ?? 3) - (rank[b.h.type] ?? 3)).slice(0, 7), P = [], L = [], ang = (o) => { const a = Math.atan2(o.x - HOME.x, o.z - HOME.z) - AZ; return Math.atan2(Math.sin(a), Math.cos(a)); };
     const top = { ...HOME, az: AZ - 0.9, el: 0.62, r: HOME.r * 1.08 }; P.push(camAt(top)); L.push(new T.Vector3(HOME.x, HOME.y, HOME.z)); l.sort((a, b) => ang(a) - ang(b)).forEach((o, i) => { let dx = o.x - HOME.x, dz = o.z - HOME.z; const d = Math.hypot(dx, dz); if (d < 5) { dx = Math.sin(AZ); dz = Math.cos(AZ); } else { dx /= d; dz /= d; } const r = o.view * 0.62 + 3, s = i % 2 ? 0.35 : -0.35, x = dx * Math.cos(s) - dz * Math.sin(s), z = dx * Math.sin(s) + dz * Math.cos(s); P.push(new T.Vector3(o.x + x * r, o.top + (i % 2 ? 3.4 : 6.2), o.z + z * r)); L.push(new T.Vector3(o.x, o.top * 0.6, o.z)); });
     P.push(camAt({ ...HOME, az: AZ + 0.75, el: 0.34, r: HOME.r * 0.8 }), camAt(HOME)); L.push(new T.Vector3(HOME.x, HOME.y, HOME.z), new T.Vector3(HOME.x, HOME.y, HOME.z)); trip = { t: 0, age: 0, loop, dur: loop ? 3.6 * P.length : 3.6 * (P.length - 1) + 1, p: new T.CatmullRomCurve3(P, loop, 'centripetal'), l: new T.CatmullRomCurve3(L, loop, 'centripetal'), a: new T.Vector3(), b: new T.Vector3() }; const v0 = { ...view }; trip.from = v0; busy = performance.now(); wake(); return true;
@@ -578,26 +586,29 @@ export function createScene(canvas, opt) {
   function voyage(dt) {
     trip.t += dt; trip.age += dt; if (trip.loop && trip.t >= trip.dur) { trip.t -= trip.dur; if (trip.old && !tour(true, true)) return tour(false); } const k = clamp(trip.t / trip.dur, 0, 1), e = trip.loop ? k : k * k * (3 - 2 * k) * 0.45 + k * 0.55; trip.p.getPoint(e, trip.a); trip.l.getPoint(e, trip.b); let low = 2.2; for (const o of items.values()) { const s = clamp((edge(o) + 9 - Math.hypot(trip.a.x - o.x, trip.a.z - o.z)) / 7, 0, 1); low = Math.max(low, (o.top + 4.5) * s * s * (3 - 2 * s)); } trip.a.y = Math.max(trip.a.y, low); const d = trip.a.clone().sub(trip.b), r = d.length(), tight = cam.aspect < 1.15 ? Math.min(2.1, 1.3 / cam.aspect) : 1; let az = Math.atan2(d.x, d.z); az = view.az + Math.atan2(Math.sin(az - view.az), Math.cos(az - view.az)); const to = { x: trip.b.x, y: trip.b.y, z: trip.b.z, r: r / tight, el: Math.asin(clamp(d.y / r, -1, 1)), az }, w0 = ease(clamp(trip.age / 1.6, 0, 1)); for (const q in to) view[q] += (to[q] - view[q]) * (w0 >= 1 ? 1 : 1 - Math.exp(-dt * (2 + w0 * 14))); Object.assign(goal, view); opt.onTour?.(k); if (k >= 1) { trip = null; Object.assign(goal, HOME, { az: view.az + Math.atan2(Math.sin(HOME.az - view.az), Math.cos(HOME.az - view.az)) }); }
   }
+  // Blick auf die Piers, oder näher an einen Stapel
+  function quayside() { const s = dock && port.pos.get(dock), p = port.world(s ? s[0] * 0.85 : 0, 1, s ? 4 : 3), f = w < 1000 ? 1 : 0.55, tight = cam.aspect < 1.15 ? Math.min(2.1, 1.3 / cam.aspect) : 1; return { x: p[0], y: p[1], z: p[2], az: AZ, el: 0.5, r: clamp((s ? 21 : port.wide * 1.55) / (0.573 * (w / h) * f) / tight, 26, 120) }; }
   function visit(hid, un) {
     if (trip) { trip = null; opt.onTour?.(1); }
-    if (run) { const r = run; run = null; opt.onProgress(1); if (!r.found) opt.onFound(); } const was = loc; net = false; loc = { h: hid || '', u: un || '' }; const o = items.get(hid); if (!o) { loc = { h: '', u: '' }; go(HOME, 1.9); return; }
+    if (run) { const r = run; run = null; opt.onProgress(1); if (!r.found) opt.onFound(); } const was = loc; net = false; dock = hid === PORT && port.on ? un || '' : null; if (dock !== null) { loc = { h: '', u: '' }; hov = { h: '', u: '' }; go(quayside(), 2.2); return; } loc = { h: hid || '', u: un || '' }; const o = items.get(hid); if (!o) { loc = { h: '', u: '' }; go(HOME, 1.9); return; }
     const c = un && o.units.find((q) => q.u.n === un); if (c) { c.up = o.top + 1.15 - c.y; const p = wpos(o, c.g.position.x, c.y + c.up + c.h * 0.42, c.g.position.z); go({ ...p, az: o.rot + 1.22, el: 0.3, r: 8.6 }, 1.9); } else { const p = wpos(o, 0, o.top * 0.55, o.mz * 0.6); go({ ...p, az: o.rot + 1.02, el: 0.4, r: o.view }, was.h === hid ? 1.4 : 2.3); }
   }
 
   // Steht ein anderer Host zwischen Kamera und Ziel, taucht er solange ab.
   function blocks(id, o) {
-    if (!loc.h || id === loc.h || !items.get(loc.h)) return false; const r = goal.r * Math.cos(goal.el) * (cam.aspect < 1.15 ? Math.min(2.1, 1.3 / cam.aspect) : 1), dx = Math.sin(goal.az) * r, dz = Math.cos(goal.az) * r, ox = o.x - goal.x, oz = o.z - goal.z, t = (ox * dx + oz * dz) / (r * r);
+    if (dock === null && (!loc.h || id === loc.h || !items.get(loc.h))) return false; const r = goal.r * Math.cos(goal.el) * (cam.aspect < 1.15 ? Math.min(2.1, 1.3 / cam.aspect) : 1), dx = Math.sin(goal.az) * r, dz = Math.cos(goal.az) * r, ox = o.x - goal.x, oz = o.z - goal.z, t = (ox * dx + oz * dz) / (r * r);
+    if (dock !== null) return t > 0.05 && t < 1.3 && Math.hypot(ox - t * dx, oz - t * dz) < Math.max(o.hx, o.hz) + (dock ? 5 : port.wide * 0.8) && t * Math.sin(goal.el) * r / Math.cos(goal.el) < o.tag + 3;
     return t > 0.12 && t < 1.3 && Math.hypot(ox - t * dx, oz - t * dz) < Math.max(o.hx, o.hz) + 0.8;
   }
   const LEN = 9.8;
   function scan(intro) {
-    if (still.matches) { opt.onProgress(1); opt.onFound(); opt.onDone(); return; } if (run && !run.found) opt.onFound(); run = { t: 0, intro, found: false }; net = false; loc = { h: '', u: '' };
+    if (still.matches) { opt.onProgress(1); opt.onFound(); opt.onDone(); return; } if (run && !run.found) opt.onFound(); run = { t: 0, intro, found: false }; net = false; dock = null; loc = { h: '', u: '' };
     if (intro) { const o = items.get(list[0]); if (o) { const p = wpos(o, 0, 1.6, o.mz); Object.assign(view, { ...p, az: o.rot + 0.35, el: 0.16, r: 19 }); } go(HOME, 5.2); fly.up = 0; } else go(HOME, 1.8);
     items.forEach((o) => [...o.units, o.body].forEach((c) => { if (c) { c.cut = c.a = c.f = 0; } })); wake();
   }
   // Zur Weltkugel und zurück. quick springt, wenn die Szene danach ohnehin verdeckt ist.
   function network(on, quick) {
-    if (on === net) return; net = on; hov = { h: '', u: '' };
+    if (on === net) return; net = on; dock = null; hov = { h: '', u: '' };
     if (on) { if (run) { const r = run; run = null; opt.onProgress(1); if (!r.found) opt.onFound(); opt.onDone(); } if (!ball) { ball = createGlobe(shader); ball.g.position.x = GX; ball.g.position.z = GZ; ball.g.rotation.y = AZ; scene.add(ball.g); ball.size(Math.floor(h * dpr)); } go(GLOBE, 3); return; }
     const l = loc; loc = { h: '', u: '' }; if (quick) { Object.assign(view, HOME); go(HOME, 0.1); } if (l.h) visit(l.h, l.u); else if (!quick) go(HOME, 2.6);
   }
@@ -610,14 +621,14 @@ export function createScene(canvas, opt) {
     if (trip) voyage(dt); else if (fly) { fly.t += dt / fly.dur; const k = ease(Math.min(1, fly.t)); for (const q in view) view[q] = fly.from[q] + (goal[q] - fly.from[q]) * k; view.r += Math.sin(Math.PI * k) * fly.up; if (fly.t >= 1) fly = null; } else { const k = S ? 1 : 1 - Math.exp(-dt * 4); for (const q in view) view[q] += (goal[q] - view[q]) * k; }
     const az = view.az + (S || trip ? 0 : Math.sin(time * 0.17) * 0.02), tight = cam.aspect < 1.15 ? Math.min(2.1, 1.3 / cam.aspect) : 1, rr = view.r * tight; cam.position.set(view.x + Math.sin(az) * Math.cos(view.el) * rr, Math.max(0.2, view.y + Math.sin(view.el) * rr), view.z + Math.cos(az) * Math.cos(view.el) * rr); cam.lookAt(view.x, view.y, view.z);
     // Kommt die Problemkarte dazu oder verschwindet sie, rückt die Flotte passend zurecht.
-    if (items.size && !loc.h && !trip && !net && !fly && opt.tight && opt.tight() !== framed) { const own = Math.abs(goal.r - HOME.r) < 0.01 && goal.x === HOME.x; frameAll(); if (own) go(HOME, 1.4); }
+    if (items.size && !loc.h && dock === null && !trip && !net && !fly && opt.tight && opt.tight() !== framed) { const own = Math.abs(goal.r - HOME.r) < 0.01 && goal.x === HOME.x; frameAll(); if (own) go(HOME, 1.4); }
     const e4 = S ? 1 : 1 - Math.exp(-dt * 3.5); side += ((opt.side && !trip ? opt.side() : 0) - side) * e4; lift += ((opt.lift && !trip ? opt.lift() : 0) - lift) * e4; cam.setViewOffset(w, h, side, lift, w, h); cam.updateMatrixWorld();
     const den = clamp(0.62 / rr, 0.0035, 0.021) * air.update(dt, time, [...items.values()], h, S, level === 'minimal'); scene.fog.density = den; const su = sea.uniforms; su.t.value = time; su.uDen.value = den; su.uK.value = Math.max(0.6, view.r / 29.5); su.uC0.value.set(view.x, view.z);
     // Die Hosts liegen vor Anker, das Wasser strömt in Fahrtrichtung der Schiffe an ihnen vorbei.
     const low = level === 'minimal' || S; off += low ? 0 : dt * 2.2; water.geometry = low ? flat : wavy; su.uAmp.value = low ? 0 : 0.75 * (1 + air.now.wind); su.uFl.value = off; su.uOff.value.set(STREAM[0] * off, STREAM[1] * off); su.uWl.value = 0.42; water.position.x = view.x; water.position.z = view.z;
     // Unterwegs bleibt die Kugel sichtbar, bis die Kamera wieder bei der Flotte ist.
     if (ball) { const d = Math.hypot(view.x - GX, view.z - GZ), k = clamp(1.5 - d / 80, 0, 1); ball.g.visible = net || d < 170; if (!S) turn += dt * 0.035; if (ball.g.visible) ball.places(opt.geo?.()); ball.tick(time, turn, S, opt.open?.(), cam); su.uGl.value = k; su.uGP.value.set(GX + Math.sin(AZ) * 2, GZ + Math.cos(AZ) * 2); }
-    const px = h * dpr, light = air.tone.light * (1 - 0.6 * air.now.dark), sn = Math.max((mood.ice || 0) * 0.55, air.now.snow * 0.9), fc = { time, H: px, calm: S, low, light, yard: mood.yard, lights: mood.lights }; SNOW.value += (sn - SNOW.value) * (S ? 1 : 1 - Math.exp(-dt * 0.4)); if (Math.abs(sn - SNOW.value) < 0.004) SNOW.value = sn;
+    const px = h * dpr, light = air.tone.light * (1 - 0.6 * air.now.dark), sn = Math.max((mood.ice || 0) * 0.55, air.now.snow * 0.9), fc = { time, H: px, calm: S, low, light, yard: mood.yard, lights: mood.lights, port: port.on }; SNOW.value += (sn - SNOW.value) * (S ? 1 : 1 - Math.exp(-dt * 0.4)); if (Math.abs(sn - SNOW.value) < 0.004) SNOW.value = sn;
     let n = 0, hotO = null; beam.visible = false;
     if (!S) sail = (sail + dt) % 1e5;
     items.forEach((o, id) => {
@@ -642,15 +653,16 @@ export function createScene(canvas, opt) {
       });
       if (o.units.length) { const open = (loc.h === id && loc.u) || o.units.some((c) => c.lift > 0 || c.open > 0) || !!o.hoist; if (o.units.some((c) => (c.lift > 0 && c.lift < 1) || (c.open > 0 && c.open < 1))) mov = true; pack(o, !open); }
       o.edge.material.opacity = (hostHot ? 0.9 : eMax * (run || xray ? 0.6 : 0)) + (hov.h === id && !loc.h ? 0.7 : 0); o.edge.material.color.copy(hostHot ? HOT : CYAN);
-      badge(o); sleeper(o, !!o.h.asleep); if (hoistTick(o, dt)) mov = true; cordon(o, !!o.h.maint && !hostHot); cordonTick(o, time, S);
+      restartFlag(o, !!o.quay?.reboot && o.h.online !== false && !o.out); badge(o); sleeper(o, !!o.h.asleep); if (hoistTick(o, dt)) mov = true; cordon(o, !!o.h.maint && !hostHot); cordonTick(o, time, S);
       if (!S && !o.h.asleep) { const dead = hostHot; o.fans.forEach((q, i) => { q.rotation.y += dt * (9 + i * 2); }); o.spin.forEach(([q, r]) => { q.rotation.y += dt * r; }); o.leds.forEach((q, i) => { q.material.color.set(!dead && Math.sin(time * (2 + (i * 7 % 5)) + i * 1.9) > -0.35 ? '#d9e08e' : '#3c4a40'); });
         if (o.part) { const q = clamp((opt.print ? opt.print() : 68) / 100, 0.03, 1); o.part.scale.y = q; o.part.position.y = 0.35 + 0.31 * q; o.head.position.y = 0.35 + 0.62 * q + 0.25; o.ghost.visible = loc.h === id; } if (o.head && !(opt.paused && opt.paused())) { o.head.position.z = Math.sin(time * 1.7) * 0.35; o.noz.position.x = Math.sin(time * 3.1) * 0.35; } if (o.crane) o.crane.rotation.y = 2.6 + Math.sin(time * 0.16 + o.ph) * 0.7; if (o.pump) o.pump.position.y = o.pumpY + Math.sin(time * 1.1 + o.ph) * 1.1; if (o.beacon) o.beacon.visible = Math.sin(time * 2.6 + o.ph) > -0.2; if (o.flame) o.flame.scale.set(1, 0.85 + Math.sin(time * 13 + o.ph) * 0.13 + Math.sin(time * 7) * 0.1, 1).multiplyScalar(1 + (o.fx?.a || 0) * 0.9); }
     });
+    if (port.on) { const wet = (x, z, hx, hz, rot, foam) => { if (n < MAX) { uS[n].set(x, z, hx, hz); uD[n].set(Math.cos(rot), Math.sin(rot), foam, Math.min(400, (Math.hypot(hx, hz) + 3.7) ** 2)); n++; } }; port.tick({ time, dt, calm: S, light, hosts: items, lane, edge, swell: (x, z) => (low ? 0 : swell(su, x, z)) }).forEach((b) => wet(b.x, b.z, b.hx, b.hz, b.a, 1)); port.feet().forEach((f, i) => i !== port.data.quays.length && wet(f.x, f.z, f.o.hx, f.o.hz, AZ, 3)); }
     su.uN.value = n; const ht = hotO && (!run || run.found) ? 1 : 0; su.uHot.value += (ht - su.uHot.value) * (S ? 1 : 1 - Math.exp(-dt * 4)); if (hotO) { su.uHP.value.set(hotO.x, hotO.z); glow.position.set(hotO.x + 1, 3.4, hotO.z + 1); } glow.intensity = su.uHot.value * 90;
     traffic(low); haul(low); ferry(S ? 9 : dt); signTick(time);
-    const shown = [...items.values()].filter((o) => !o.out && o.sp >= 1), put = shown.map((o) => ({ o, x: o.x, z: o.z })); world.tick({ time, H: px, x: HOME.x, z: HOME.z, span: clamp(HOME.r * 0.62, 26, 70), cx: HOME.x + Math.sin(AZ) * 40, cz: HOME.z + Math.cos(AZ) * 40, put, calm: S, low, light, rough: !!hotO || air.now.wind > 0.15 || air.now.rain > 0.3 || air.now.dark > 0.3, life: mood.life && !net, bad: opt.blocked?.() || 0, ice: mood.ice, fire: net ? 0 : mood.fire, cam, sky: 5.5 }, dt);
+    const shown = [...items.values()].filter((o) => !o.out && o.sp >= 1), put = [...shown.map((o) => ({ o, x: o.x, z: o.z })), ...port.feet()]; world.tick({ time, H: px, x: HOME.x, z: HOME.z, span: clamp(HOME.r * 0.62, 26, 70), cx: HOME.x + Math.sin(AZ) * 40, cz: HOME.z + Math.cos(AZ) * 40, put, calm: S, low, light, rough: !!hotO || air.now.wind > 0.15 || air.now.rain > 0.3 || air.now.dark > 0.3, life: mood.life && !net, bad: opt.blocked?.() || 0, ice: mood.ice, fire: net ? 0 : mood.fire, cam, sky: 5.5 }, dt);
     lines.forEach((l) => { const u = l.o.material.uniforms, q = l.kind === 'need' ? (l.b.h.needs || []).some((n) => n.bad && n.id === l.a.h.id) : (l.a === hotO || l.b === hotO) && ht, mt = l.b.h.maint; u.tl.value = (q && l.kind !== 'need') || mt ? 0 : time; u.c.value.copy(q ? HOT : mt ? YELLOW : l.base); u.a.value = (l.b.sp < 1 ? 0 : 1) * (loc.h ? 0.35 : 0.8); });
-    probes.forEach((p, i) => { const id = lead || list[(Math.floor(time / 7 + i * 0.5) * 2 + i) % Math.max(1, list.length)], o = items.get(loc.h || id); if (o && !(lead && list.indexOf(lead) % 2 !== i)) p.tgt.set(o.x, 1, o.z); p.aim.lerp(p.tgt, S ? 1 : 1 - Math.exp(-dt * (run ? 2.4 : 0.8))); const s = i ? 1 : -1; p.g.position.set(p.aim.x + rx[0] * s * 8 - fx[0] * 3, 10.5 + Math.sin(time * 0.9 + i * 2) * 0.3 - i, p.aim.z + rx[1] * s * 8 - fx[1] * 3); p.r2.rotation.z = time * 3; p.cone.position.copy(p.g.position); p.cone.lookAt(p.aim); p.cone.scale.set(1, 1, p.g.position.distanceTo(p.aim) * 1.12); const show = !loc.h && !net; p.g.visible = p.cone.visible = show; p.cone.material.uniforms.a.value = run ? 0.1 : 0.03; });
+    probes.forEach((p, i) => { const id = lead || list[(Math.floor(time / 7 + i * 0.5) * 2 + i) % Math.max(1, list.length)], o = items.get(loc.h || id); if (o && !(lead && list.indexOf(lead) % 2 !== i)) p.tgt.set(o.x, 1, o.z); p.aim.lerp(p.tgt, S ? 1 : 1 - Math.exp(-dt * (run ? 2.4 : 0.8))); const s = i ? 1 : -1; p.g.position.set(p.aim.x + rx[0] * s * 8 - fx[0] * 3, 10.5 + Math.sin(time * 0.9 + i * 2) * 0.3 - i, p.aim.z + rx[1] * s * 8 - fx[1] * 3); p.r2.rotation.z = time * 3; p.cone.position.copy(p.g.position); p.cone.lookAt(p.aim); p.cone.scale.set(1, 1, p.g.position.distanceTo(p.aim) * 1.12); const show = !loc.h && !net && dock === null; p.g.visible = p.cone.visible = show; p.cone.material.uniforms.a.value = run ? 0.1 : 0.03; });
     inside.intensity = li ? li.intensity : 0; if (li) li.getWorldPosition(inside.position);
     extras(); if (q.aa) post(); else R.render(scene, cam); if (opt.onFrame) opt.onFrame(project);
 // Kommen die Bilder dauerhaft zu spät, geht es eine Stufe tiefer.
@@ -665,9 +677,9 @@ export function createScene(canvas, opt) {
   function hit(e) {
     if (net) return { h: '', u: '' };
     const b = canvas.getBoundingClientRect(); P.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1); ray.setFromCamera(P, cam); const cast = (l) => { const vis = l.map((q) => q.visible); l.forEach((q) => { q.visible = true; }); const r = ray.intersectObjects(l, false)[0]; l.forEach((q, i) => { q.visible = vis[i]; }); return r && r.object; };
-    const cur = items.get(loc.h); if (cur) { const q = cast(cur.units.map((c) => c.s)); if (q) return { h: loc.h, u: q.userData.o.u.n }; } const q = cast([...items.values()].filter((o) => !o.out).flatMap((o) => o.picks)); return q ? { h: q.userData.host, u: '' } : { h: '', u: '' };
+    const cur = items.get(loc.h); if (cur) { const q = cast(cur.units.map((c) => c.s)); if (q) return { h: loc.h, u: q.userData.o.u.n }; } const q = dock !== null ? cast(port.picks.filter((m) => m.userData.port)) || cast(port.picks) : cast([...items.values()].filter((o) => !o.out).flatMap((o) => o.picks).concat(port.on ? port.picks.filter((m) => !m.userData.port) : [])); return q ? { h: q.userData.host, u: q.userData.port || '' } : { h: '', u: '' };
   }
-  const range = () => (net ? [18, 60] : loc.u ? [2.6, 16] : loc.h ? [9, 46] : [26, 140]);
+  const range = () => (net ? [18, 60] : loc.u ? [2.6, 16] : loc.h ? [9, 46] : dock !== null ? [14, 120] : [26, 140]);
   function zoom(f) { fly = null; const [a, b] = range(); goal.r = clamp(goal.r * f, a, b); wake(); }
   canvas.addEventListener('pointerdown', (e) => { dr = { x: e.clientX, y: e.clientY, az: 0, el: 0, mv: false }; canvas.setPointerCapture(e.pointerId); });
   canvas.addEventListener('pointermove', (e) => {
@@ -677,11 +689,11 @@ export function createScene(canvas, opt) {
   canvas.addEventListener('pointerleave', () => { at = null; if (hov.h) { hov = { h: '', u: '' }; opt.onHover('', ''); } });
   const end = (e) => { if (dr && !dr.mv && e.type === 'pointerup') { const q = hit(e); opt.onPick(q.h, q.u); } dr = null; }; canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
   // Mausrad: hineinzoomen betritt den Host unter dem Zeiger, herauszoomen verlässt ihn wieder.
-  canvas.addEventListener('wheel', (e) => { if (narrow) return; e.preventDefault(); if (performance.now() < lock) return; const f = 1 + clamp(e.deltaY, -120, 120) * 0.0012; if (net) { zoom(f); return; } const base = loc.u ? 8.6 : loc.h ? items.get(loc.h).view : HOME.r, r = goal.r * f; if (f < 1 && r < base * 0.72 && hov.h && !loc.u && (hov.u || !loc.h)) { lock = performance.now() + 1300; opt.onPick(hov.h, hov.u); return; } if (f > 1 && loc.h && r > base * 1.35) { lock = performance.now() + 1300; opt.onBack(); return; } zoom(f); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { if (narrow) return; e.preventDefault(); if (performance.now() < lock) return; const f = 1 + clamp(e.deltaY, -120, 120) * 0.0012; if (net) { zoom(f); return; } const base = loc.u ? 8.6 : loc.h ? items.get(loc.h).view : dock !== null ? quayside().r : HOME.r, r = goal.r * f; if (f < 1 && r < base * 0.72 && hov.h && !loc.u && (hov.u || !loc.h)) { lock = performance.now() + 1300; opt.onPick(hov.h, hov.u); return; } if (f > 1 && (loc.h || dock !== null) && r > base * 1.35) { lock = performance.now() + 1300; opt.onBack(); return; } zoom(f); }, { passive: false });
 
   ['pointermove', 'pointerdown', 'wheel'].forEach((e) => canvas.addEventListener(e, () => { busy = performance.now() + 700; }, { passive: true }));
   setQuality(opt.quality);
-  return { setQuality, info: () => ({ gpu, soft, level, auto, load: slow, size: [Math.round(w * dpr), Math.round(h * dpr)] }), refresh, setHosts, scan, visit, network, project, wake, zoom, tour, get touring() { return !!trip; }, setSky(st, power, more) { air.set(st, power, more); mood = more?.mood || {}; boatsOn = more?.boats !== false; wake(); }, get boats() { return boats.count; }, setXray(b) { xray = b; wake(); }, isScanning: () => !!run, get count() { return R.info.render.calls; } };
+  return { setQuality, info: () => ({ gpu, soft, level, auto, load: slow, size: [Math.round(w * dpr), Math.round(h * dpr)] }), refresh, setHosts, setPort, get port() { return { on: port.on, dock, boats: port.boats, at: port.at }; }, scan, visit, network, project, wake, zoom, tour, get touring() { return !!trip; }, setSky(st, power, more) { air.set(st, power, more); mood = more?.mood || {}; boatsOn = more?.boats !== false; wake(); }, get boats() { return boats.count; }, setXray(b) { xray = b; wake(); }, isScanning: () => !!run, get count() { return R.info.render.calls; } };
 }
 
 // Kleine Einzelansicht in der Gerätekarte

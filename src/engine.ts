@@ -113,12 +113,15 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
     const g = graph(fleet, hosts, conns, (id) => live.get(id)?.ok, addr), linger = wait.gone ?? 3 * 60_000; for (const p of problems) { p.hits = undefined; const n = nodeOf(p, g); if (!n) continue; const c = g.root(n), o = held.get(p.key); if (p.ack) continue; if (c) { const v = { at: Date.now(), cause: g.names.get(c)!, asleep: g.down.get(c) === 'asleep' || undefined }; held.set(p.key, v); p.ack = { at: 0, until: 0, cause: v.cause, asleep: v.asleep }; } else if (o && Date.now() - o.at < linger) p.ack = { at: 0, until: 0, cause: o.cause, asleep: o.asleep }; else { if (o) { held.delete(p.key); since.set(p.key, (p.since = Date.now())); } const l = g.hits(n); if (l.length) p.hits = l.slice(0, 20); } } for (const [k, o] of held) if (Date.now() - o.at > 10 * 60_000) held.delete(k);
     for (const x of fleet.needs) { const of = (k: string) => { const id = k.startsWith('c:') ? (g.self.get(k) || [...(hosts.filter((h) => h.conn === Number(k.slice(2)))).map((h) => nodeH(h.id)), ...conns.filter((c) => 'c:' + c.id === k).map((c) => conns.find((d) => d.type === 'docker' && addr(d) === addr(c))?.name || '').filter(Boolean).map(nodeH)][0] || '') : nodeH(k.slice(2).split('/')[0]); return hosts.find((h) => nodeH(h.id) === id); }, a = of(x.a), b = of(x.b); if (a && b && a !== b) { const bad = g.down.has(x.b), l = (a.needs ||= []), o = l.find((q) => q.id === b.id); if (o) o.bad ||= bad; else l.push({ id: b.id, bad }); } }
     problems.sort((a, b) => +!!a.ack - +!!b.ack || b.sev - a.sev || a.since! - b.since!);
-    return { conns, hosts, problems, muted, units, known, watts, due };
+    return { conns, hosts, problems, muted, units, known, watts, due, shown };
   }
   // Sinkt die Zahl offener Updates, werden gerade welche eingespielt. Läuft etwas plötzlich woanders, ist es umgezogen.
   const fixing = new Map<string, number>(), upsWas = new Map<string, number>(), homeOf = new Map<string, string>();
-  function changes(hosts: Host[], units: Map<string, Unit[]>) {
-    for (const h of hosts) { const k = low(h.id), n = h.ups, o = upsWas.get(k); if (n === undefined) continue; if (o !== undefined && n < o) { if (!((fixing.get(k) || 0) > Date.now())) store.event(0, n ? `Updates are being installed on ${h.id}` : `${h.id} is up to date`); fixing.set(k, Date.now() + 10 * 60_000); } upsWas.set(k, n); }
+  // Patchhaven führt auch Rechner, die kein eigener Host sind, etwa VMs. Auch dort wird vermerkt, wann Updates eingespielt werden.
+  const busy = (type: string, d: any) => (type !== 'patchhaven' || !d ? d || null : { ...d, hosts: d.hosts.map((h: any) => ((fixing.get('ph:' + low(h.n)) || 0) > Date.now() ? { ...h, fixing: true } : h)) });
+  function changes(hosts: Host[], units: Map<string, Unit[]>, patch: { n: string; ups: number }[] = []) {
+    for (const h of patch) { const k = 'ph:' + low(h.n), o = upsWas.get(k); if (o !== undefined && h.ups < o) { if (!((fixing.get(k) || 0) > Date.now()) && !hosts.some((x) => low(x.id) === low(h.n) || short(x.id) === short(h.n))) store.event(0, h.ups ? `Updates are being installed on ${h.n}` : `${h.n} is up to date`); fixing.set(k, Date.now() + (h.ups ? 10 : 2) * 60_000); } upsWas.set(k, h.ups); }
+    for (const h of hosts) { const k = low(h.id), n = h.ups, o = upsWas.get(k); if (n === undefined) continue; if (o !== undefined && n < o) { if (!((fixing.get(k) || 0) > Date.now())) store.event(0, n ? `Updates are being installed on ${h.id}` : `${h.id} is up to date`); fixing.set(k, Date.now() + (n ? 10 : 2) * 60_000); } upsWas.set(k, n); }
     const at = new Map<string, string[]>(); for (const h of hosts) for (const u of units.get(h.id) || []) if (u.k !== 'disk') { const k = u.k + '\n' + u.n; at.set(k, [...(at.get(k) || []), h.id]); }
     for (const [k, l] of at) { if (l.length !== 1) continue; const o = homeOf.get(k); if (o && o !== l[0] && hosts.some((h) => h.id === o && h.online !== false)) store.event(0, `${k.split('\n')[1]} moved from ${o} to ${l[0]}`); homeOf.set(k, l[0]); }
   }
@@ -128,8 +131,8 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
   /** Merkt sich, seit wann etwas gestört ist, und schreibt das Logbuch. */
   function track() { if (stopped) return;
     for (const [k, u] of maint) if (u && u <= Date.now()) endMaint(k, 'Maintenance is over: ');
-    const a = assemble(), { problems, conns, muted, hosts, units } = a, now = new Map(problems.map((p) => [p.key, p.text])); if (conns.some((c) => live.get(c.id)?.ok == null) && Date.now() - started < 60_000) return;
-    changes(hosts, units);
+    const a = assemble(), { problems, conns, muted, hosts, units, shown } = a, now = new Map(problems.map((p) => [p.key, p.text])); if (conns.some((c) => live.get(c.id)?.ok == null) && Date.now() - started < 60_000) return;
+    changes(hosts, units, conns.filter((c) => c.type === 'patchhaven').flatMap((c) => (shown.get(c.id) as any)?.hosts || []));
     for (const p of problems) if (!since.has(p.key)) { since.set(p.key, p.since!); if (!first && p.sev > 1) store.event(p.sev, p.text); }
     for (const [k, t] of before) if (!now.has(k) && !muted.has(k) && !/^(bk|ph|uc):/.test(k)) store.event(0, 'Resolved: ' + t);
     for (const k of since.keys()) if (!now.has(k)) since.delete(k); before = now; first = false; const j = JSON.stringify([...since]); if (j !== dirty) { dirty = j; store.set('since', j); }
@@ -166,7 +169,7 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
 
   const pub = (c: Conn) => { const l = live.get(c.id); return { id: c.id, type: c.type, name: c.name, ok: l ? l.ok : null, error: l?.error || '', at: l?.at || 0, ms: l?.ms || 0, can: c.actions && !!PLUGINS[c.type].acts, enabled: c.enabled, url: c.url.startsWith('unix:') ? '' : c.url }; };
   // Bis 1.9.1 waren die Boote von Anfang an eingeschaltet und wurden bei jeder Änderung mitgespeichert. Ein solcher Eintrag ohne v zählt deshalb nicht als Entscheidung.
-  const look = () => { const { v, ...s } = JSON.parse(store.get('look') || '{}'); if (!v) delete s.boats; return { time: true, storm: true, boats: false, life: true, yard: true, season: true, sound: false, ...s }; }, setLook = (n: object) => store.set('look', JSON.stringify({ ...n, v: 2 }));
+  const look = () => { const { v, ...s } = JSON.parse(store.get('look') || '{}'); if (!v) delete s.boats; return { time: true, storm: true, boats: false, life: true, yard: true, harbour: true, season: true, sound: false, ...s }; }, setLook = (n: object) => store.set('look', JSON.stringify({ ...n, v: 2 }));
   // Orte auf der Weltkugel: nur Länder, keine Adressen
   function places(conns: Conn[]) {
     if (!fleet.geo.on) return null; const by = new Map<string, { cc: string; name: string; lat: number; lon: number; l: { n: string; k: string; on: boolean }[] }>(); let auto = '';
@@ -178,7 +181,7 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
     const c = store.conn(id), p = c && PLUGINS[c.type]; if (!c || !p?.act || !c.enabled) throw new Error('This connection does not exist.'); if (!c.actions) throw new Error('Actions are turned off for this connection.');
     const l = live.get(id) || fresh(); let did: unknown; try { did = await p.act(c, l.mem, name, target); } catch (e) { throw new Error(explain(e)); } if (stopped) return; if (!log && name === 'stop') for (const h of l.res.hosts || []) for (const u of h.units || []) if (u.id === target) rules.hand(h.id, u.n); store.event(log ? 1 : 0, log || (typeof did === 'string' ? did : `Action “${name}” via ${c.name}${target && target.length < 40 ? ': ' + target : ''}`)); setTimeout(() => poll(id), 1200).unref();
   }
-  function state() { const a = assemble(); return { at: Date.now(), look: look(), cause: readCause(store).on || undefined, geo: places(a.conns), hush: notify.quiet() || undefined, watt: wattOf(fleet.power.total, a.watts) ?? (a.hosts.some((h) => h.watt !== undefined) ? Math.round(a.hosts.reduce((n, h) => n + (h.watt || 0), 0)) : undefined), hosts: a.hosts.map((h) => trimHost(h, viewOf(hk(h.id)))), problems: a.problems.slice(0, 80), svc: a.conns.map((c) => { const v = viewOf('c' + c.id), res = live.get(c.id)?.res || {}, seen = items(c.type, res); return { ...pub(c), maint: restOf(c, store.conns(), a.hosts), ...(PARTS[c.type] ? { off: v.off, range: v.range, ranges: RANGES[c.type], hidden: v.hide.filter((x) => seen.some((i) => i.id === x)).length } : {}), data: applyView(c.type, c.id, res, v).data || null }; }) }; }
+  function state() { const a = assemble(); return { at: Date.now(), look: look(), cause: readCause(store).on || undefined, geo: places(a.conns), hush: notify.quiet() || undefined, watt: wattOf(fleet.power.total, a.watts) ?? (a.hosts.some((h) => h.watt !== undefined) ? Math.round(a.hosts.reduce((n, h) => n + (h.watt || 0), 0)) : undefined), hosts: a.hosts.map((h) => trimHost(h, viewOf(hk(h.id)))), problems: a.problems.slice(0, 80), svc: a.conns.map((c) => { const v = viewOf('c' + c.id), res = live.get(c.id)?.res || {}, seen = items(c.type, res); return { ...pub(c), maint: restOf(c, store.conns(), a.hosts), ...(PARTS[c.type] ? { off: v.off, range: v.range, ranges: RANGES[c.type], hidden: v.hide.filter((x) => seen.some((i) => i.id === x)).length } : {}), data: busy(c.type, applyView(c.type, c.id, res, v).data) }; }) }; }
   // Woraus sich bei einem Dienst oder Host wählen lässt
   function options(conn: number, host: string) {
     if (conn) { const c = store.conn(conn); if (!c || !PARTS[c.type]) throw new Error('This connection does not exist.'); return { k: 'c' + conn, title: c.name, parts: PARTS[c.type], noun: NOUN[c.type] || '', items: items(c.type, live.get(conn)?.res || {}), ranges: RANGES[c.type] || [] }; }
@@ -198,7 +201,7 @@ export function createEngine(store: Store, wait: { strain?: number; minute?: num
       const k = c ? 'c:' + c.id : low(h!.id), n = c ? c.name : h!.id; names.set(k, n); if (hours < 0) { if (maint.has(k)) endMaint(k, 'Maintenance ended: '); } else { maint.set(k, hours ? Date.now() + hours * 36e5 : 0); saveMaint(); store.event(0, 'Maintenance started: ' + n); } track();
     },
     /** Aussehen des Meeres, gilt für Übersicht und Wandbildschirm */
-    setLook(b: any) { const v = look() as Record<string, boolean>; for (const k of ['time', 'storm', 'boats', 'life', 'yard', 'season', 'sound'] as const) if (typeof b[k] === 'boolean') v[k] = b[k]; setLook(v); },
+    setLook(b: any) { const v = look() as Record<string, boolean>; for (const k of ['time', 'storm', 'boats', 'life', 'yard', 'harbour', 'season', 'sound'] as const) if (typeof b[k] === 'boolean') v[k] = b[k]; setLook(v); },
     foresee, sample: sampleAll, week,
     /** Einstellungen der Flotte und woraus sich dabei wählen lässt */
     fleet() {

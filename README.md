@@ -387,14 +387,17 @@ The sea shows how your homelab is doing:
 | What you see | What it means |
 | --- | --- |
 | A boat carries a container to another host | A VM or container has moved, for example from `pve-01` to `pve-02` |
-| Dock and scaffolding | Updates are pending. Orange lamps mark security updates, and sparks fly while updates are being installed |
+| Harbour behind the fleet | Patchhaven is connected. Linux and Windows each have a pier, every host has a stack, and every crate is a pending update. Orange crates are security updates. With very many updates, one crate stands for several. The harbour goes dark when Patchhaven does not answer |
+| A workshop boat travels to a host | Updates are being installed there |
+| Blue flag with a white centre | The host is waiting for a restart |
+| Dock and scaffolding | With the harbour, security updates are pending or updates are being installed. Without it, any updates are pending. Orange lamps mark security updates, and sparks fly while updates are being installed |
 | Smoke | CPU load above about 60 percent |
 | A ship lies deep in the water | Its storage is filling up |
 | Seagulls and dolphins | All is calm: no outage and no storm |
 | Sharks bouncing off a net | Blocked DNS queries. The net belongs to the Pi-hole or AdGuard host |
 | Snow, ice floes, string lights, fireworks | Winter, December and New Year's Eve. South of the equator, winter is from June to August |
 
-Under **Admin → Display** you turn the time of day, the storm during outages, the boats, the animals, the shipyard and the seasons on or off. The boats that show network traffic are off by default. Homefleet recognizes an update in progress by the falling number of pending updates. Without Home Assistant, the position of the sun is estimated from the time zone of the browser. Boats need traffic values, which come from Docker, Proxmox, Beszel and UniFi.
+Under **Admin → Display** you turn the time of day, the storm during outages, the boats, the animals, the shipyard, the harbour and the seasons on or off. Updates of a VM count towards the host it runs on if the names match. The harbour is shown on the overview, not on the wall display. Each pier has room for eight stacks, those with the most security updates first. The boats that show network traffic are off by default. Homefleet recognizes an update in progress by the falling number of pending updates. Without Home Assistant, the position of the sun is estimated from the time zone of the browser. Boats need traffic values, which come from Docker, Proxmox, Beszel and UniFi.
 
 ### Fly around the fleet
 
@@ -424,7 +427,7 @@ By default, Homefleet only reads. Allow actions for each connection with **Allow
 - **Home Assistant:** reactions can then run your scripts, scenes and buttons. Nothing else is switched.
 - **Printbuddy:** if sign-in is turned on there, the API key also needs permission to control printers. This also covers smart plugs that are assigned to a printer there. Turning off a plug during a print, stopping a print and heating an idle printer ask for confirmation.
 
-Homefleet only shows updates. You install them in Patchhaven.
+Homefleet only shows updates. You install them in Patchhaven. Click the harbour to see every stack up close, and a stack to see its packages.
 
 ## Assistant
 

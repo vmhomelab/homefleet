@@ -322,3 +322,5 @@ body:not(.reader) .rdr{display:none}#ru-f,#da-f,#dw-f,#bx-f,#br-f,#br-go,#tf for
 @media(max-width:999px){#arrive{top:auto;bottom:12px}}@media(max-width:480px){#arrive{grid-template-columns:96px 1fr;gap:12px;padding:14px}.u-cmd{flex-wrap:wrap}.u-cmd input{flex:1 0 100%}}
 @media(max-width:480px){.home{gap:4px}#b-up{width:34px}.tools button{width:38px}}@media(min-width:1000px) and (max-width:1099px){.home{gap:6px}#b-up{width:36px}.tools button{width:38px}nav a{padding:0 7px}}
 #arrive .u-body{fill:#47707c}
+#tags button.sec{border-color:#c8622c;color:#ffb98a}#tags button.cur{background:#2a6e78;color:#fff}
+body.dock .side,body.dock #head,body.dock #reticle{opacity:0;visibility:hidden}@media(max-width:999px){body.dock #drawer{max-height:56%}}
