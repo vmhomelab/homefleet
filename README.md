@@ -28,7 +28,7 @@ All values come live from your services.
 | Outage | Highlighted in orange, with message and source, and a storm builds up |
 | Maintenance | Yellow and black barrier tape and a yellow warning light |
 | Network traffic | Boats: the more data, the more of them (off by default) |
-| Current backups | Lifeboat on the ship or rig; without one it flies a yellow and black warning flag |
+| Current backups | Lifeboat on the ship or rig; without one it flies a yellow and black warning flag. Point at the flag to see what lacks a backup, or open the host |
 | Running backup | A freighter sails from the host to its storage |
 | New container | A crane lifts it on board |
 | Sleeping host | Lies dark in the water until you wake it |
@@ -389,7 +389,7 @@ The sea shows how your homelab is doing:
 | A boat carries a container to another host | A VM or container has moved, for example from `pve-01` to `pve-02` |
 | Harbour behind the fleet | Patchhaven is connected. Linux and Windows each have a pier, every host has a stack, and every crate is a pending update. Orange crates are security updates. With very many updates, one crate stands for several. The harbour goes dark when Patchhaven does not answer |
 | A workshop boat travels to a host | Updates are being installed there |
-| Blue flag with a white centre | The host is waiting for a restart |
+| Blue flag with a white centre | The host, or a VM on it, is waiting for a restart. Point at the flag to see which one, or open the host |
 | Dock and scaffolding | With the harbour, security updates are pending or updates are being installed. Without it, any updates are pending. Orange lamps mark security updates, and sparks fly while updates are being installed |
 | Smoke | CPU load above about 60 percent |
 | A ship lies deep in the water | Its storage is filling up |

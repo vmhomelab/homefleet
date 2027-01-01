@@ -1,6 +1,6 @@
 // Patchhaven als Hafen: ein Pier je System, ein Kistenstapel je Rechner, zwei Werkstattboote.
 import * as T from './three.js';
-import { bake, box, cyl, hullGeo, paint, shader, strut, toss } from './scene.js';
+import { bake, box, cyl, flagSpot, hullGeo, paint, shader, strut, toss } from './scene.js';
 import { createFerry } from './effects.js';
 
 /** Kennung des Hafens, wo sonst der Name eines Hosts steht */
@@ -28,7 +28,7 @@ const mats = () => M || (M = { STONE: paint('#4b5a5f', 0.95, 0), TOP: paint('#64
 export function restartFlag(o, on) {
   if (!on) { if (o.blue) { toss(o.blue); o.blue = null; } return; } if (o.blue) return; const k = mats(), g = new T.Group(), t = o.h.type, [x, y, z, H] = t === 'proxmox' ? [-o.hx + 0.35, 3.1, o.hz - 0.35, 3.8] : t === 'docker' ? [1.5, 3.45, -o.hz + 1.6, 2.6] : t === 'storage' ? [o.hx - 0.45, 0.05, o.hz - 0.45, 3.6] : [o.hx * 0.72, 0, o.hz * 0.3, 3.4];
   flagMat ||= { side: T.DoubleSide, uniforms: { t: FLAG }, vertexShader: 'varying vec2 v; varying float s; uniform float t; void main(){ v=uv; vec3 p=position; float k=uv.x; p.z+=sin(k*5.5-t*4.6)*.17*k; s=cos(k*5.5-t*4.6)*k; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0); }', fragmentShader: 'varying vec2 v; varying float s; void main(){ vec2 q=abs(v-.5)*2.0; float w=step(max(q.x,q.y),.55); gl_FragColor=vec4(mix(vec3(.03,.16,.5),vec3(.6),w)*(.85+s*.25),1.0); }' };
-  const f = new T.Mesh(new T.PlaneGeometry(1.8, 1.15, 14, 1).translate(0.9, 0, 0), shader(flagMat)); g.add(cyl(0.045, 0.065, H, k.STEEL, x, y + H / 2, z, 8), f); f.position.set(x, y + H - 0.65, z); f.rotation.y = 0.5; o.blue = g; o.g.add(g);
+  const f = new T.Mesh(new T.PlaneGeometry(1.8, 1.15, 14, 1).translate(0.9, 0, 0), shader(flagMat)); g.add(cyl(0.045, 0.065, H, k.STEEL, x, y + H / 2, z, 8), f); f.position.set(x, y + H - 0.65, z); f.rotation.y = 0.5; flagSpot(g, o, 'restart', x + 0.8, y + H - 0.65, z - 0.4); o.blue = g; o.g.add(g);
 }
 
 const Y = 0.95;

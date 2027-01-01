@@ -392,13 +392,16 @@ export function cordonTick(o, time, still) { const c = o.tape; if (!c?.g.visible
 // ---------- Sicherung: Gesicherte Hosts tragen ein Rettungsboot, ungeschützte eine Warnflagge.
 const RAFT = new T.MeshStandardMaterial({ color: '#ff7a2c', roughness: 0.5, emissive: '#ff5a10', emissiveIntensity: 0.22 }), PENNANT = shader({ side: T.DoubleSide, uniforms: { t: { value: 0 }, c: { value: YELLOW } }, vertexShader: 'varying vec2 v; varying float s; uniform float t; void main(){ v=uv; vec3 p=position; float k=uv.x; p.z+=sin(k*5.5-t*4.6)*.17*k; p.y+=sin(k*4.0-t*3.6)*.05*k; s=cos(k*5.5-t*4.6)*k; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0); }', fragmentShader: 'varying vec2 v; varying float s; uniform vec3 c; void main(){ if(abs(v.y-.5)*2.0>1.0-v.x*.82) discard; float b=step(.16,abs(v.y-.5)); gl_FragColor=vec4(mix(vec3(.02),c,b)*(.78+s*.25),1.0); }' });
 const signOf = (h) => (h.type !== 'docker' && h.type !== 'proxmox' ? '' : h.bk === 'ok' ? 'boat' : h.bk ? 'flag' : '');
+// Unsichtbare Fläche um eine Flagge, damit sie sich mit der Maus leicht treffen lässt
+const CLEAR = new T.MeshBasicMaterial();
+export function flagSpot(g, o, kind, x, y, z) { const m = new T.Mesh(new T.SphereGeometry(1.25, 8, 6), CLEAR); m.visible = false; m.position.set(x, y, z); m.userData = { host: o.h.id, flag: kind }; g.add(m); g.userData.spot = m; }
 export function badge(o) {
   const k = signOf(o.h); if ((o.sign || '') === k) return; if (o.badge) { toss(o.badge); o.badge = null; } o.sign = k; if (!k) return; const g = new T.Group(), rig = o.h.type === 'proxmox', Y = rig ? 3.1 : 0.05;
   if (k === 'boat') {
     // Freifallboot auf der Rampe am Heck, geschlossen und leuchtend orange
     const b = new T.Group(), body = new T.Mesh(new T.CapsuleGeometry(0.34, 1.05, 6, 16), RAFT); body.rotation.x = Math.PI / 2; body.scale.set(1, 1, 0.86); b.add(body, box(0.42, 0.24, 0.5, RAFT, 0, 0.32, -0.3), box(0.44, 0.1, 0.34, WIN, 0, 0.36, -0.2, 0), box(0.7, 0.05, 1.5, WHITE, 0, 0.0, 0, 0));
     b.position.set(rig ? o.hx + 0.62 : 2.12, Y + (rig ? 0.75 : 1.45), rig ? -o.hz + 2.9 : -o.hz + 1.5); g.add(b); const x = b.position.x, y = b.position.y, z = b.position.z; for (const s of [-0.62, 0.62]) g.add(strut([x - 0.8, y - 0.75, z + s], [x - 0.55, y + 0.85, z + s], 0.05, pale), strut([x - 0.55, y + 0.85, z + s], [x + 0.02, y + 0.95, z + s], 0.05, pale), strut([x, y + 0.95, z + s], [x, y + 0.2, z + s * 0.7], 0.014, pale)); bake(g);
-  } else { const x = rig ? o.hx - 0.35 : 0, z = rig ? o.hz - 0.35 : o.hz - 1.1, H = rig ? 3.4 : 3; const st = new T.Group(); st.add(cyl(0.035, 0.055, H, pale, x, Y + H / 2, z, 8), cyl(0.08, 0.08, 0.08, YEL, x, Y + H, z, 10)); g.add(bake(st)); const f = new T.Mesh(cache.flag ||= new T.PlaneGeometry(1.7, 0.95, 14, 1).translate(0.85, 0, 0), PENNANT); f.position.set(x, Y + H - 0.55, z); f.rotation.y = 0.5; g.add(f); }
+  } else { const x = rig ? o.hx - 0.35 : 0, z = rig ? o.hz - 0.35 : o.hz - 1.1, H = rig ? 3.4 : 3; const st = new T.Group(); st.add(cyl(0.035, 0.055, H, pale, x, Y + H / 2, z, 8), cyl(0.08, 0.08, 0.08, YEL, x, Y + H, z, 10)); g.add(bake(st)); const f = new T.Mesh(cache.flag ||= new T.PlaneGeometry(1.7, 0.95, 14, 1).translate(0.85, 0, 0), PENNANT); f.position.set(x, Y + H - 0.55, z); f.rotation.y = 0.5; g.add(f); flagSpot(g, o, 'backup', x + 0.75, Y + H - 0.55, z - 0.35); }
   o.badge = g; o.g.add(g);
 }
 export const signTick = (time) => { PENNANT.uniforms.t.value = time; };
@@ -567,8 +570,8 @@ export function createScene(canvas, opt) {
   new ResizeObserver(() => { size(); wake(); }).observe(canvas.parentElement);
 
   const v = new T.Vector3();
-  function project(id, un) {
-    const o = items.get(id); if (id === PORT && port.on) v.set(...port.label(un)); else if (!o) return { x: -999, y: -999 }; else if (un) { const c = o.units.find((q) => q.u.n === un); if (!c) return { x: -999, y: -999 }; v.set(0, c.h + 0.12, 0).applyMatrix4(c.g.matrixWorld); } else v.set(o.tx || 0, o.tag, o.tz).applyMatrix4(o.g.matrixWorld);
+  function project(id, un, flag) {
+    const o = items.get(id), spot = flag && o && (flag === 'restart' ? o.blue : o.badge)?.userData.spot; if (flag && !spot) return { x: -999, y: -999 }; if (spot) { spot.getWorldPosition(v); v.y += 0.9; } else if (id === PORT && port.on) v.set(...port.label(un)); else if (!o) return { x: -999, y: -999 }; else if (un) { const c = o.units.find((q) => q.u.n === un); if (!c) return { x: -999, y: -999 }; v.set(0, c.h + 0.12, 0).applyMatrix4(c.g.matrixWorld); } else v.set(o.tx || 0, o.tag, o.tz).applyMatrix4(o.g.matrixWorld);
     v.project(cam); return v.z < 1 ? { x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h } : { x: -999, y: -999 };
   }
   // Kamerafahrt mit weichem Anfang und Ende
@@ -677,6 +680,7 @@ export function createScene(canvas, opt) {
   function hit(e) {
     if (net) return { h: '', u: '' };
     const b = canvas.getBoundingClientRect(); P.set(((e.clientX - b.left) / b.width) * 2 - 1, -((e.clientY - b.top) / b.height) * 2 + 1); ray.setFromCamera(P, cam); const cast = (l) => { const vis = l.map((q) => q.visible); l.forEach((q) => { q.visible = true; }); const r = ray.intersectObjects(l, false)[0]; l.forEach((q, i) => { q.visible = vis[i]; }); return r && r.object; };
+    if (dock === null) { const q = cast([...items.values()].filter((o) => !o.out).flatMap((o) => [o.blue?.userData.spot, o.badge?.userData.spot].filter(Boolean))); if (q) return { h: q.userData.host, u: '', f: q.userData.flag }; }
     const cur = items.get(loc.h); if (cur) { const q = cast(cur.units.map((c) => c.s)); if (q) return { h: loc.h, u: q.userData.o.u.n }; } const q = dock !== null ? cast(port.picks.filter((m) => m.userData.port)) || cast(port.picks) : cast([...items.values()].filter((o) => !o.out).flatMap((o) => o.picks).concat(port.on ? port.picks.filter((m) => !m.userData.port) : [])); return q ? { h: q.userData.host, u: q.userData.port || '' } : { h: '', u: '' };
   }
   const range = () => (net ? [18, 60] : loc.u ? [2.6, 16] : loc.h ? [9, 46] : dock !== null ? [14, 120] : [26, 140]);
@@ -684,7 +688,7 @@ export function createScene(canvas, opt) {
   canvas.addEventListener('pointerdown', (e) => { dr = { x: e.clientX, y: e.clientY, az: 0, el: 0, mv: false }; canvas.setPointerCapture(e.pointerId); });
   canvas.addEventListener('pointermove', (e) => {
     if (dr) { const dx = e.clientX - dr.x, dy = e.clientY - dr.y; if (!dr.mv && Math.hypot(dx, dy) > 5) { dr.mv = true; fly = null; dr.az = view.az; dr.el = view.el; } if (dr.mv) { if (trip) { trip = null; opt.onTour?.(1); } goal.az = dr.az - dx * 0.006; if (e.pointerType !== 'touch') goal.el = clamp(dr.el + dy * 0.004, 0.1, 1.25); wake(); } return; }
-    at = { clientX: e.clientX, clientY: e.clientY }; if (!pm) pm = requestAnimationFrame(() => { pm = 0; if (!at || dr) return; const q = hit(at); if (q.h !== hov.h || q.u !== hov.u) { hov = q; canvas.style.cursor = q.h && (q.u || q.h !== loc.h) ? 'pointer' : 'grab'; opt.onHover(q.h, q.u); wake(); } });
+    at = { clientX: e.clientX, clientY: e.clientY }; if (!pm) pm = requestAnimationFrame(() => { pm = 0; if (!at || dr) return; const q = hit(at); if (q.h !== hov.h || q.u !== hov.u || q.f !== hov.f) { hov = q; canvas.style.cursor = q.h && (q.u || q.h !== loc.h) ? 'pointer' : 'grab'; opt.onHover(q.h, q.u, q.f); wake(); } });
   });
   canvas.addEventListener('pointerleave', () => { at = null; if (hov.h) { hov = { h: '', u: '' }; opt.onHover('', ''); } });
   const end = (e) => { if (dr && !dr.mv && e.type === 'pointerup') { const q = hit(e); opt.onPick(q.h, q.u); } dr = null; }; canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
