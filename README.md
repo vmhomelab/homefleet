@@ -67,6 +67,7 @@ Click your way in: from the fleet to a ship, and from there into a single contai
 - **Reactions:** rules such as "When Immich is not healthy for 5 minutes, restart it", with a limit per hour.
 - **Expiry dates:** certificates, domains and warranties in one list, with a warning in time.
 - **Logbook:** hardware, purchase date, warranty and changes for every host.
+- **Update notice:** a freighter brings the news when a new version is ready.
 - **Several users:** give family members an account that can only look.
 - **Second factor:** each user can protect their sign-in with an authenticator app.
 - **Backup in the browser:** save all settings, including credentials, in one encrypted file.
@@ -168,6 +169,12 @@ docker compose pull && docker compose up -d
 ```
 
 Your data is kept.
+
+**Homefleet tells you when there is something new.** A freighter sails in on the overview, and a flag next to the logo stays until you have updated. It opens the news and the command above. Homefleet never updates itself.
+
+For this, it asks Docker Hub twice a day which version `latest` is, and sends nothing about your homelab. You can turn this off under **Admin → Display → Version**. Only administrators see the notice. Development images and images you build yourself do not check.
+
+Every major version sails under its own name. Version 1 is the "Maiden Voyage".
 
 ## Connect services
 
@@ -515,6 +522,10 @@ docker compose up -d --build
 <details>
 <summary><b>Publish a new version</b></summary>
 
-Raise the version in `package.json`, commit, then push a matching tag such as `v1.1.0`. The workflow `.github/workflows/docker.yml` tests, builds and uploads the image to Docker Hub. To start it by hand, use **Actions → Docker-Image → Run workflow**.
+All work goes to the `dev` branch first. Every push there runs the tests and builds the image without uploading it.
+
+1. On `dev`, raise the version in `package.json` and write up to five short sentences about what is new into `NOTES` in `src/release.ts`. A new major version also needs a name in `NAMES`, otherwise the tests fail.
+2. To try it out first, run **Actions → Docker-Image → Run workflow** on `dev`. This uploads only `vmhomelabde/homefleet:dev`.
+3. Merge `dev` into `main` and run the same workflow on `main`, or push a matching tag such as `v1.14.0`. This uploads the version and `latest`.
 
 </details>

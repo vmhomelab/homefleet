@@ -28,14 +28,20 @@ jobs:
       - name: Prüfen und testen
         run: npm ci && npm run check && npm test
 
-      - name: Version bestimmen
+      # main und Versions-Tags werden "latest", der Branch dev nur ":dev". Andere Branches bekommen kein Image.
+      - name: Version und Kanal bestimmen
         id: v
         run: |
-          version=$(node -p "require('./package.json').version")
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME passt nicht zur Version $version in package.json."; exit 1
+          node src/release.ts > release.txt
+          cat release.txt >> "$GITHUB_OUTPUT"
+          version=$(sed -n 's/^version=//p' release.txt)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then echo "::error::Tag $GITHUB_REF_NAME passt nicht zur Version $version in package.json."; exit 1; fi
+            channel=latest
+          else
+            case "$GITHUB_REF_NAME" in main) channel=latest ;; dev) channel=dev ;; *) echo "::error::Images gibt es nur von main und dev."; exit 1 ;; esac
           fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
 
       # Docker Hub legt fehlende Repositories beim Hochladen selbst an, oft öffentlich. Das soll nicht aus Versehen passieren.
       - name: Docker-Hub-Repository prüfen
@@ -60,9 +66,15 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
+          build-args: CHANNEL=${{ steps.v.outputs.channel }}
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/homefleet:${{ steps.v.outputs.version }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/homefleet:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/homefleet:${{ steps.v.outputs.channel }}
+            ${{ steps.v.outputs.channel == 'latest' && format('{0}/homefleet:{1}', secrets.DOCKERHUB_USERNAME, steps.v.outputs.version) || '' }}
+          # Daran erkennt ein laufendes Homefleet die neue Version, siehe src/update.ts.
+          annotations: |
+            index:org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            index:de.homefleet.name=${{ steps.v.outputs.name }}
+            index:de.homefleet.notes=${{ steps.v.outputs.notes }}
           labels: |
             org.opencontainers.image.title=Homefleet
             org.opencontainers.image.version=${{ steps.v.outputs.version }}

@@ -1,6 +1,5 @@
 import http from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -15,12 +14,13 @@ import { lands } from './geo.ts';
 import { forReader, scrub, thaw } from './past.ts';
 import { dropLink, saveLink, showAll, startPage } from './start.ts';
 import { MAIN, openStore, type User } from './store.ts';
+import { VERSION } from './release.ts';
+import { createUpdates } from './update.ts';
 import type { Conn } from './types.ts';
 import { createSecond } from './totp.ts';
 import { choose, findCause, readCause, saveCause } from './cause.ts';
 import { exportAll, openAll, putBack } from './backup.ts';
 
-const VERSION: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const WEB = join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain; charset=utf-8' };
 // Dateien der Oberfläche einmal gepackt im Speicher halten; der ETag erspart dem Browser das erneute Laden.
@@ -37,10 +37,11 @@ async function packed(path: string): Promise<Packed> {
 class Bad extends Error { code: number; constructor(code: number, t: string) { super(t); this.code = code; } }
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-export function createApp(dir: string, o: { appKey?: string; https?: boolean; proxy?: boolean; log?: (t: string) => void; wait?: { strain?: number; minute?: number; gone?: number; relay?: string; rule?: number; rdap?: string } } = {}) {
+export function createApp(dir: string, o: { appKey?: string; https?: boolean; proxy?: boolean; log?: (t: string) => void; wait?: { strain?: number; minute?: number; gone?: number; relay?: string; rule?: number; rdap?: string }; channel?: string; hub?: { auth?: string; hub?: string; first?: number } } = {}) {
   const store = openStore(dir, o.appKey), second = createSecond(store), log = o.log || console.log;
-  let engine = createEngine(store, o.wait);
+  let engine = createEngine(store, o.wait); const updates = createUpdates(store, VERSION, o.channel || '', o.hub);
   let setup = store.hasPassword() ? '' : randomBytes(5).toString('hex'); if (setup) log(`\n  First-time setup: setup code  ${setup}\n`);
+  const news = () => { const n = updates.news(); return n && { ...n, have: VERSION }; }, version = () => ({ ...updates.info(), news: news() });
   const tries = new Map<string, { n: number; t: number }>();
   const ip = (q: http.IncomingMessage) => (o.proxy ? String(q.headers['x-forwarded-for'] || '').split(',').pop()!.trim() : '') || q.socket.remoteAddress || '';
   function guard(k: string) { const t = tries.get(k); if (t && Date.now() - t.t > 15 * 60_000) tries.delete(k); else if (t && t.n >= 8) throw new Bad(429, 'Too many attempts. Please try again in 15 minutes.'); }
@@ -77,7 +78,7 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
   // Fehlertexte aus der Eingabeprüfung gehen an den Browser, alles andere ins Protokoll
   const said = async (f: () => any) => { try { return await f(); } catch (e: any) { throw new Bad(400, e.message); } };
   const api: Record<string, (q: http.IncomingMessage, b: any, u: URL, s: http.ServerResponse, me: User) => any> = {
-    'GET /api/state': (_q, _b, _u, _s, me) => (me.role === 'admin' ? engine.state() : forReader(engine.state())),
+    'GET /api/state': (_q, _b, _u, _s, me) => (me.role === 'admin' ? { ...engine.state(), update: news() } : forReader(engine.state())),
     // Zeitreise: ohne at der aufgezeichnete Zeitraum samt Ausfällen, sonst das letzte Bild vor diesem Zeitpunkt
     'GET /api/past': (_q, _b, u, _s, me) => {
       const at = Number(u.searchParams.get('at')), { a, b } = store.pastRange(); if (!at) return { from: a, to: b, marks: a ? store.marks(a).map((m) => ({ ts: m.ts, text: me.role === 'admin' ? m.text : scrub(m.text) })) : [] };
@@ -87,6 +88,7 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
     'POST /api/start': (_q, b) => said(() => ({ id: saveLink(store, b) })),
     'POST /api/start/delete': (_q, b) => { dropLink(store, str(b.id, 200)); return {}; },
     'POST /api/start/all': () => { showAll(store); return {}; },
+    'GET /api/update': () => version(), 'POST /api/update': async (_q, b) => { await updates.set(b.on === true); return version(); }, 'POST /api/update/check': async () => { await updates.now(); return version(); },
     'POST /api/look': (_q, b) => { engine.setLook(b); return {}; },
     'GET /api/fleet': () => ({ ...engine.fleet(), lands: lands().map((l) => [l.cc, l.name]).sort((a, b) => a[1].localeCompare(b[1])) }),
     'POST /api/fleet': (_q, b) => said(() => { engine.setFleet(b); return {}; }),
@@ -186,12 +188,12 @@ export function createApp(dir: string, o: { appKey?: string; https?: boolean; pr
       if (enc) head['content-encoding'] = enc; s.writeHead(200, { ...head, 'content-type': MIME[extname(p)] || 'application/octet-stream', 'content-length': data.length }); s.end(q.method === 'HEAD' ? undefined : data);
     } catch (e: any) { if (!(e instanceof Bad)) console.error(e); send(e instanceof Bad ? e.code : 500, { error: e instanceof Bad ? e.message : 'Internal error. Details are in the container log.' }); }
   });
-  return { server, store, get engine() { return engine; }, setupCode: () => setup, close() { engine.stop(); server.close(); server.closeAllConnections(); store.close(); } };
+  return { server, store, get engine() { return engine; }, setupCode: () => setup, close() { engine.stop(); updates.stop(); server.close(); server.closeAllConnections(); store.close(); } };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const env = process.env, dir = env.DATA_DIR || './data';
   if (process.argv[2] === 'reset-password') { const s = openStore(dir, env.APP_KEY); s.clearPassword(); s.close(); console.log('The password has been deleted. Restart the container and a new setup code will appear in the log.'); process.exit(0); }
-  const app = createApp(dir, { appKey: env.APP_KEY, https: env.HTTPS === '1', proxy: env.TRUST_PROXY === '1' }), port = Number(env.PORT) || 8080;
+  const app = createApp(dir, { appKey: env.APP_KEY, https: env.HTTPS === '1', proxy: env.TRUST_PROXY === '1', channel: env.HOMEFLEET_CHANNEL }), port = Number(env.PORT) || 8080;
   app.server.listen(port, () => console.log(`Homefleet is running on port ${port}`)); for (const x of ['SIGTERM', 'SIGINT']) process.on(x, () => { app.close(); process.exit(0); });
 }

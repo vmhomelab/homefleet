@@ -1,0 +1,27 @@
+# Prüft jeden Stand auf dev und jeden Pull Request. Lädt nichts hoch.
+name: Test
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci && npm run check && npm test
+      - name: Image bauen, ohne es hochzuladen
+        run: docker build -t homefleet:test .

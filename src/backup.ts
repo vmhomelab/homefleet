@@ -6,7 +6,7 @@ import type { OwnHost, Store } from './store.ts';
 import type { Conn } from './types.ts';
 
 // Einstellungen, die mitgehen, und die Form, die sie haben müssen. Verlauf, Ereignisse, Quittierungen und Wartungen bleiben auf dem Server.
-const PLAIN: Record<string, 'list' | 'obj' | 'text'> = { fleet: 'obj', views: 'list', limits: 'list', look: 'obj', start: 'obj', alerts: 'obj', notes: 'list', rules: 'list', dates: 'obj', cause: 'obj', wall: 'text', wallShow: 'text' }, SEALED = ['channels', 'wallKey'];
+const PLAIN: Record<string, 'list' | 'obj' | 'text'> = { fleet: 'obj', views: 'list', limits: 'list', look: 'obj', start: 'obj', alerts: 'obj', notes: 'list', rules: 'list', dates: 'obj', cause: 'obj', updates: 'obj', wall: 'text', wallShow: 'text' }, SEALED = ['channels', 'wallKey'];
 type Data = { conns: Conn[]; hosts: OwnHost[]; users: { name: string; pw: string; role: string; second?: string }[]; kv: Record<string, string> };
 const derive = (pw: string, salt: Buffer) => (promisify(scrypt) as any)(pw.normalize('NFKC'), salt, 32, { N: 2 ** 16, r: 8, p: 1, maxmem: 2 ** 27 }) as Promise<Buffer>, WRONG = 'The password does not fit this file, or the file is damaged.';
 const txt = (v: unknown, n = 2000) => (typeof v === 'string' ? v.slice(0, n) : '');
